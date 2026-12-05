@@ -79,6 +79,13 @@ async function studioMcpPrincipal(db:D1Database,request:Request){
 }
 const studioListTool={name:'warlike_studio_list_projects',description:'List private Studio cloud project metadata owned by the authenticated member. Read only.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 const studioGetTool={name:'warlike_studio_get_project',description:'Read the metadata and current revision of one private Studio cloud project owned by the authenticated member. No audio or mix settings.',inputSchema:{type:'object',properties:{projectId:{type:'string',pattern:'^[0-9a-fA-F-]{36}$'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+const studioCreateTool={name:'warlike_studio_create_project',description:'Create a new empty Studio cloud session. Never overwrite an existing project. Requires explicit creation permission.',inputSchema:{type:'object',properties:{name:{type:'string',minLength:1,maxLength:60},bpm:{type:'number',minimum:40,maximum:240},bars:{type:'integer',minimum:1,maximum:256}},required:['name'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
+async function studioCreateAllowed(db:D1Database,request:Request,member:string){
+ const token=(request.headers.get('authorization')||'').slice(7);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');
+ await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_create_grants (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL)').run();
+ return !!await db.prepare('SELECT g.token_hash FROM studio_mcp_create_grants g JOIN studio_mcp_tokens t ON t.token_hash=g.token_hash AND t.member_id=g.member_id WHERE g.token_hash=? AND g.member_id=? AND t.revoked_at IS NULL AND t.expires_at>?').bind(hash,member,Date.now()).first();
+}
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -88,10 +95,20 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if(msg.params?.name===studioCreateTool.name){
+  if(!await studioCreateAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de création requise.'})});
+  const name=typeof args.name==='string'?args.name.trim():'',bpm=args.bpm??120,bars=args.bars??16;
+  if(Object.keys(args).some(k=>!['name','bpm','bars'].includes(k))||!name||name.length>60||typeof bpm!=='number'||!Number.isFinite(bpm)||bpm<40||bpm>240||!Number.isInteger(bars)||bars<1||bars>256)return error(id,-32602,'Invalid project parameters');
+  const projectId=crypto.randomUUID(),now=Date.now();
+  const project={version:1,name,bpm,bars,swing:0,masterVolume:0,recording:{gainDb:0,autoLevel:true},mastering:{inserts:[],bypass:true},tracks:[{id:crypto.randomUUID(),name:'AUDIO 1',type:'audio',color:'#ca909a',volume:0,pan:0,mute:false,solo:false,clips:[]}]};
+  const created=await db.prepare('INSERT INTO studio_projects (id,owner_id,name,project_json,revision,created_at,updated_at) SELECT ?,?,?,?,1,?,? WHERE (SELECT count(*) FROM studio_projects WHERE owner_id=? AND deleted_at IS NULL)<200').bind(projectId,principal.member_id,name,JSON.stringify(project),now,now,principal.member_id).run();
+  if(!created.meta.changes)return rpc(id,{isError:true,...resultText({error:'Limite de projets atteinte.'})});
+  return rpc(id,resultText({id:projectId,name,revision:1,createdAt:now}));
+ }
  if(msg.params?.name===studioGetTool.name){
   if(Object.keys(args).length!==1||typeof args.projectId!=='string'||!uuidPattern.test(args.projectId))return error(id,-32602,'Invalid projectId');
   const row=await db.prepare('SELECT id,name,revision,created_at,updated_at FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(args.projectId,principal.member_id).first();
