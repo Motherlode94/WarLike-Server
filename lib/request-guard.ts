@@ -65,6 +65,9 @@ export async function guardRequest(request: Request, env: { DB?: D1Database; WAR
     await rateLimit(env.DB,request.headers.get('cf-connecting-ip')||'unknown-client','studio-code-exchange',20,900);
     return withWarLikeAnonymous(()=>run(new Request(request,{body:bytes})));
   }
+  if(url.origin==='https://warlike-server.pages.dev'&&url.pathname==='/api/mcp'&&request.method==='POST'&&!request.headers.get('authorization')){
+    return new Response(JSON.stringify({error:'Authorization required'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
+  }
   // MCP transport authenticates its own narrowly scoped credentials. Never
   // admit a Studio credential to the general browser API.
   if(url.pathname==='/api/mcp'&&request.method==='POST'&&/^Bearer wls_[A-Za-z0-9_-]{43}$/.test(request.headers.get('authorization')||'')){
