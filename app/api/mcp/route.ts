@@ -1,3 +1,4 @@
+import {analyzeWav} from '@/lib/studio-wav-analysis';
 import {placeAudioClip} from '@/lib/studio-audio-timeline';
 import {studioAudioPrincipal} from '@/lib/studio-audio-access';
 import {searchLibrary,matchLibraryTitles,type LibraryProject} from '@/lib/studio-library';
@@ -127,6 +128,7 @@ const studioModeSet={name:'warlike_studio_set_mode',description:'Set REC (master
 const studioAssetList={name:'warlike_studio_list_audio_assets',description:'List private audio asset metadata for an owned project. Requires explicit audio access; download URLs require the same bearer token in the Authorization header. No public links.',inputSchema:{type:'object',properties:{projectId:{type:'string'},offset:{type:'integer',minimum:0,maximum:100000},limit:{type:'integer',minimum:1,maximum:50}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 const studioAssetUploadInfo={name:'warlike_studio_audio_upload_info',description:'Return the authenticated multipart upload endpoint for an owned project. Requires explicit audio write permission. Upload one file using a compatible HTTP client and the same bearer token; this tool does not upload bytes or place clips.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 const studioClipPlace={name:'warlike_studio_place_audio_clip',description:'Place an existing private uploaded asset on an existing audio track in a saved cloud session. Start and length in bars, zero-based; fades in seconds. Requires audio write permission and exact revision. Caller supplies duration; no decoding or live control.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string'},assetId:{type:'string'},expectedRevision:{type:'integer',minimum:1},start:{type:'number',minimum:0},length:{type:'number',exclusiveMinimum:0},gainDb:{type:'number',minimum:-24,maximum:36},fadeIn:{type:'number',minimum:0,maximum:60},fadeOut:{type:'number',minimum:0,maximum:60},name:{type:'string',maxLength:100}},required:['projectId','trackId','assetId','expectedRevision','start','length'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
+const studioWavAnalyze={name:'warlike_studio_analyze_wav',description:'Measure sample peak, RMS, crest factor and clipped samples of a private PCM WAV asset, not a rendered mix or LUFS. Requires explicit audio read permission.',inputSchema:{type:'object',properties:{projectId:{type:'string'},assetId:{type:'string'}},required:['projectId','assetId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -136,7 +138,7 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,studioLibrarySearch,studioLibraryMatch,...(await studioAudioPrincipal(db,request)?[studioAssetList]:[]),...(await studioAudioPrincipal(db,request,'write')?[studioAssetUploadInfo,studioClipPlace]:[]),...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog,studioRoutingGet,studioRoutingSet,studioMasterGet,studioMasterSet,studioMasterCatalog,studioMasterPreset,studioModeGet,studioModeSet]:[])]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,studioLibrarySearch,studioLibraryMatch,...(await studioAudioPrincipal(db,request)?[studioAssetList,studioWavAnalyze]:[]),...(await studioAudioPrincipal(db,request,'write')?[studioAssetUploadInfo,studioClipPlace]:[]),...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog,studioRoutingGet,studioRoutingSet,studioMasterGet,studioMasterSet,studioMasterCatalog,studioMasterPreset,studioModeGet,studioModeSet]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
@@ -301,6 +303,18 @@ async function studioMcpRead(request:Request,db:D1Database){
   const project=await db.prepare('SELECT id FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(projectId,principal.member_id).first();
   if(!project)return rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
   return rpc(id,resultText({projectId,uploadUrl:'https://warlike-server.pages.dev/api/studio/mcp-audio/'+encodeURIComponent(projectId),method:'POST',contentType:'multipart/form-data',fileField:'file',maxBytes:12*1024*1024,formats:['audio/wav','audio/ogg','audio/mpeg'],authorization:'Bearer header required',placedOnTimeline:false}));
+ }
+ if(msg.params?.name===studioWavAnalyze.name){
+  const audio=await studioAudioPrincipal(db,request);
+  if(!audio||audio.member_id!==principal.member_id)return rpc(id,{isError:true,...resultText({error:'Permission audio requise.'})});
+  const {projectId,assetId}=args;
+  if(Object.keys(args).length!==2||typeof projectId!=='string'||typeof assetId!=='string'||!uuidPattern.test(projectId)||!uuidPattern.test(assetId))return error(id,-32602,'Invalid analysis arguments');
+  const row=await db.prepare("SELECT a.object_key,a.mime_type,a.byte_length FROM studio_project_assets a JOIN studio_projects p ON p.id=a.project_id AND p.owner_id=a.owner_id WHERE a.id=? AND a.project_id=? AND a.owner_id=? AND p.deleted_at IS NULL").bind(assetId,projectId,principal.member_id).first<{object_key:string;mime_type:string;byte_length:number}>();
+  if(!row||!env.BUCKET)return rpc(id,{isError:true,...resultText({error:'Audio introuvable.'})});
+  if(row.mime_type!=='audio/wav'||row.byte_length<44||row.byte_length>12*1024*1024)return rpc(id,{isError:true,...resultText({error:'Analyse PCM WAV uniquement, 12 Mio maximum.'})});
+  const object=await env.BUCKET.get(row.object_key);
+  if(!object||object.size!==row.byte_length)return rpc(id,{isError:true,...resultText({error:'Audio introuvable.'})});
+  try{const metrics=analyzeWav(new Uint8Array(await object.arrayBuffer()));return rpc(id,resultText({projectId,assetId,source:'stored_audio_asset',metrics}));}catch(e){return rpc(id,{isError:true,...resultText({error:e instanceof Error?e.message:'Analyse impossible.'})});}
  }
  if(msg.params?.name===studioAssetList.name){
   const audio=await studioAudioPrincipal(db,request);
