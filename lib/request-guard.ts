@@ -77,6 +77,14 @@ export async function guardRequest(request: Request, env: { DB?: D1Database; WAR
     const bytes=await readLimitedBytes(request,16384);
     return withWarLikeAnonymous(()=>run(new Request(request,{body:bytes})));
   }
+  // This exact route authenticates its own narrowly scoped audio bearer.
+  if(/^\/api\/studio\/mcp-audio\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/i.test(url.pathname)){
+    if(request.method!=='GET')throw new HttpError(405,'Méthode non autorisée.');
+    if(!/^Bearer wls_[A-Za-z0-9_-]{43}$/.test(request.headers.get('authorization')||''))throw new HttpError(401,'Autorisation audio requise.');
+    if(!env.DB)throw new HttpError(503,'Base de données indisponible.');
+    await rateLimit(env.DB,request.headers.get('cf-connecting-ip')||'unknown-client','studio-mcp-audio',30,60);
+    return withWarLikeAnonymous(()=>run(request));
+  }
   // Private Studio API accepts only opaque revocable bearer credentials for its proxy.
   if(url.pathname.startsWith('/api/studio/')&&url.pathname!=='/api/studio/authorize'){
     const bearer=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
