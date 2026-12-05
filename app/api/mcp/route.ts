@@ -78,6 +78,7 @@ async function studioMcpPrincipal(db:D1Database,request:Request){
  return db.prepare("SELECT t.member_id FROM studio_mcp_tokens t JOIN members m ON m.id=t.member_id LEFT JOIN member_controls c ON c.member_id=m.id LEFT JOIN hub_memberships h ON h.member_id=m.id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>? AND COALESCE(c.status,'active')='active' AND h.status='active'").bind(hash,Date.now()).first<{member_id:string}>();
 }
 const studioListTool={name:'warlike_studio_list_projects',description:'List private Studio cloud project metadata owned by the authenticated member. Read only.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+const studioGetTool={name:'warlike_studio_get_project',description:'Read the metadata and current revision of one private Studio cloud project owned by the authenticated member. No audio or mix settings.',inputSchema:{type:'object',properties:{projectId:{type:'string',pattern:'^[0-9a-fA-F-]{36}$'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -87,10 +88,16 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
- if(msg.params?.name!==studioListTool.name||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)return error(id,-32602,'Invalid tool or arguments');
+ if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if(msg.params?.name===studioGetTool.name){
+  if(Object.keys(args).length!==1||typeof args.projectId!=='string'||!uuidPattern.test(args.projectId))return error(id,-32602,'Invalid projectId');
+  const row=await db.prepare('SELECT id,name,revision,created_at,updated_at FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(args.projectId,principal.member_id).first();
+  return row?rpc(id,resultText({project:row})):rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
+ }
+ if(msg.params?.name!==studioListTool.name||Object.keys(args).length)return error(id,-32602,'Invalid tool or arguments');
  const rows=await db.prepare('SELECT id,name,revision,updated_at FROM studio_projects WHERE owner_id=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200').bind(principal.member_id).all();
  return rpc(id,resultText({projects:rows.results||[]}));
 }
