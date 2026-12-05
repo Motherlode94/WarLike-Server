@@ -65,3 +65,13 @@ export function applyMasterPresetSafe(project:any,name:unknown){
  project.mastering=next;
  return {preset:selected.name,inserts:next.inserts,bypass:next.bypass};
 }
+
+export function getStudioMode(project:any){
+ const v=rack(project);
+ return {mode:v.bypass===true?'REC':'MASTER',masterBypassed:v.bypass===true,configuredModules:leaves(v).filter(id=>!id.startsWith('split__')).length};
+}
+export function setStudioMode(project:any,mode:unknown){
+ if(mode!=='REC'&&mode!=='MASTER')throw Error('Mode invalide.');
+ patchMaster(project,{action:'bypass',bypass:mode==='REC'});
+ return getStudioMode(project);
+}

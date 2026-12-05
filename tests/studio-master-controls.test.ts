@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readMaster,patchMaster,MASTER_PRESETS,applyMasterPresetSafe} from '../lib/studio-master-controls.ts';
+import {readMaster,patchMaster,MASTER_PRESETS,applyMasterPresetSafe,getStudioMode,setStudioMode} from '../lib/studio-master-controls.ts';
 test('master bypass preserves chain',()=>{
  const project={mastering:{inserts:['peak'],bypass:false,peak:{enabled:true,drive:1,ceiling:-1,release:120}}};
  patchMaster(project,{action:'bypass',bypass:true});
@@ -39,4 +39,15 @@ test('all native presets are bounded and advanced racks are preserved',()=>{
  }
  const advanced={mastering:{rackVersion:2,inserts:[],bypass:true}};
  assert.throws(()=>applyMasterPresetSafe(advanced,'R&B Silk'));
+});
+
+test('REC and MASTER mode preserve complete mastering rack',()=>{
+ const project:any={mastering:{rackVersion:2,inserts:['peak'],bypass:false,peak:{enabled:true,drive:2,ceiling:-1,release:120},macros:[],splits:{}}};
+ const before=structuredClone(project.mastering);
+ assert.equal(setStudioMode(project,'REC').mode,'REC');
+ assert.equal(project.mastering.bypass,true);
+ assert.equal(getStudioMode(project).configuredModules,1);
+ assert.equal(setStudioMode(project,'MASTER').mode,'MASTER');
+ assert.deepEqual(project.mastering,before);
+ assert.throws(()=>setStudioMode(project,'unknown'));
 });
