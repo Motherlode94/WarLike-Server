@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {patchInsert,applyInsertPreset,INSERT_CONTROLS} from '../lib/studio-insert-controls.ts';
+import {patchInsert,applyInsertPreset,INSERT_CONTROLS,editInsertLayout} from '../lib/studio-insert-controls.ts';
 test('patch only the selected inserted effect',()=>{
  const track={inserts:['glue__abc','aura'],effects:{glue__abc:{enabled:true,ratio:3,threshold:-18},aura:{enabled:true,mix:.2}}};
  assert.deepEqual(patchInsert(track,'glue__abc',{ratio:2,enabled:false}),{ratio:2,enabled:false});
@@ -25,4 +25,19 @@ test('native pack presets preserve bypass and reject unknown presets',()=>{
  assert.equal(track.effects.sibil.enabled,false);
  assert.throws(()=>applyInsertPreset(track,'sibil','Unknown'));
  assert.throws(()=>patchInsert(track,'sibil',{frequency:12000}));
+});
+
+test('native layout supports independent instances, rejects occupied slots and preserves removed settings',()=>{
+ const track:any={inserts:[],effects:{}};
+ editInsertLayout(track,'add',0,undefined,'vectoreq');
+ const first=track.inserts[0];assert.equal(track.effects[first].f5,12000);
+ assert.throws(()=>editInsertLayout(track,'add',0,undefined,'glue'));
+ editInsertLayout(track,'add',1,undefined,'vectoreq');assert.notEqual(first,track.inserts[1]);
+ editInsertLayout(track,'move',0,3,undefined);assert.equal(track.inserts[3],first);
+ editInsertLayout(track,'remove',3,undefined,undefined);assert.equal(track.inserts[3],null);assert.equal(track.effects[first].enabled,false);
+ assert.equal(track.effects[first].f5,12000);assert.equal(track.inserts.length,12);
+ assert.equal(Object.keys(INSERT_CONTROLS).length,68);
+});
+test('legacy rack cannot be silently cleared',()=>{
+ const track={effects:{glue:{enabled:true}}};assert.throws(()=>editInsertLayout(track,'add',0,undefined,'glue'));
 });

@@ -1,5 +1,5 @@
 import {PACK_INSERT_PRESETS} from '@/lib/studio-pack-controls';
-import {INSERT_CONTROLS,patchInsert,applyInsertPreset} from '@/lib/studio-insert-controls';
+import {INSERT_CONTROLS,patchInsert,applyInsertPreset,editInsertLayout} from '@/lib/studio-insert-controls';
 import {env} from 'cloudflare:workers';
 
 export const dynamic='force-dynamic';
@@ -107,6 +107,8 @@ async function studioMixAllowed(db:D1Database,request:Request,member:string){
 const studioInsertGet={name:'warlike_studio_get_inserts',description:'Read the ordered saved track inserts, enabled state and parameters for supported native effects.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string',minLength:1,maxLength:128}},required:['projectId','trackId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 const studioInsertSet={name:'warlike_studio_set_insert',description:'Adjust a supported existing native effect insert. Does not add, remove or reorder inserts.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string'},insertId:{type:'string'},expectedRevision:{type:'integer',minimum:1},parameters:{type:'object',additionalProperties:{type:['number','boolean']}}},required:['projectId','trackId','insertId','expectedRevision','parameters'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
 const studioPresetSet={name:'warlike_studio_apply_insert_preset',description:'Apply a supported native factory preset to an existing cloud track insert; preserve its bypass state.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string'},insertId:{type:'string'},expectedRevision:{type:'integer',minimum:1},presetName:{type:'string',minLength:1,maxLength:100}},required:['projectId','trackId','insertId','expectedRevision','presetName'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
+const studioLayoutSet={name:'warlike_studio_edit_insert_layout',description:'Add an effect to an empty slot, remove an existing effect, or swap two slots in a saved cloud track. Slots are zero-based 0 through 11. Requires mixer permission and current revision.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string'},expectedRevision:{type:'integer',minimum:1},action:{type:'string',enum:['add','remove','move']},slot:{type:'integer',minimum:0,maximum:11},targetSlot:{type:'integer',minimum:0,maximum:11},effectType:{type:'string'}},required:['projectId','trackId','expectedRevision','action','slot'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false}};
+const studioEffectCatalog={name:'warlike_studio_effect_catalog',description:'List supported native effect types for adding to empty track slots.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -116,10 +118,29 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet]:[])]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if(msg.params?.name===studioEffectCatalog.name){
+  if(!await studioMixAllowed(db,request,principal.member_id)||Object.keys(args).length)return error(id,-32602,'Permission or arguments invalid');
+  return rpc(id,resultText({effects:Object.keys(INSERT_CONTROLS)}));
+ }
+ if(msg.params?.name===studioLayoutSet.name){
+  if(!await studioMixAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de mixage requise.'})});
+  const projectId=args.projectId,trackId=args.trackId,rev=args.expectedRevision;
+  if(typeof projectId!=='string'||!uuidPattern.test(projectId)||typeof trackId!=='string'||!trackId.length||trackId.length>128||!Number.isSafeInteger(rev)||rev<1||Object.keys(args).some(k=>!['projectId','trackId','expectedRevision','action','slot','targetSlot','effectType'].includes(k)))return error(id,-32602,'Invalid layout arguments');
+  const row=await db.prepare('SELECT project_json,revision FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(projectId,principal.member_id).first<{project_json:string;revision:number}>();
+  if(!row)return rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
+  if(row.revision!==rev)return rpc(id,{isError:true,...resultText({error:'Conflit de version.',code:'CONFLICT',revision:row.revision})});
+  const project=JSON.parse(row.project_json),matches=Array.isArray(project.tracks)?project.tracks.filter((t:any)=>t.id===trackId):[];
+  if(matches.length!==1)return rpc(id,{isError:true,...resultText({error:'Piste introuvable ou ambiguë.'})});
+  let inserts;try{inserts=editInsertLayout(matches[0],args.action,args.slot,args.targetSlot,args.effectType)}catch(e){return rpc(id,{isError:true,...resultText({error:e instanceof Error?e.message:'Rack invalide.'})});}
+  const raw=JSON.stringify(project),now=Date.now();if(raw.length>800000)return error(id,-32602,'Project too large');
+  const updated=await db.prepare('UPDATE studio_projects SET project_json=?,revision=revision+1,updated_at=? WHERE id=? AND owner_id=? AND revision=? AND deleted_at IS NULL').bind(raw,now,projectId,principal.member_id,rev).run();
+  if(!updated.meta.changes)return rpc(id,{isError:true,...resultText({error:'Conflit de version ou projet absent.',code:'CONFLICT'})});
+  return rpc(id,resultText({projectId,trackId,revision:rev+1,inserts}));
+ }
  if([studioInsertGet.name,studioInsertSet.name,studioPresetSet.name].includes(msg.params?.name)){
   if(!await studioMixAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de mixage requise.'})});
   const projectId=args.projectId,trackId=args.trackId,write=msg.params.name!==studioInsertGet.name;

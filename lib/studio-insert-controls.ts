@@ -1,7 +1,9 @@
+import {EXTENDED_INSERT_CONTROLS} from './studio-extended-controls.ts';
 import {PACK_INSERT_CONTROLS,PACK_INSERT_PRESETS} from './studio-pack-controls.ts';
 // Initial, explicitly supported subset of Studio's native EFFECTS registry.
 export const INSERT_CONTROLS:Record<string,Record<string,readonly [number,number,number]>>={
  ...PACK_INSERT_CONTROLS,
+ ...EXTENDED_INSERT_CONTROLS,
  color:{drive:[0,1,.12],mix:[0,1,1],output:[-18,6,0],tone:[1500,20000,20000]},
  sculpt:{highpass:[20,1000,20],cutoff:[300,20000,18000],resonance:[.5,12,.5]},
  echo:{mix:[0,.65,0],feedback:[.05,.75,.3],division:[.25,2,.75],tone:[1000,20000,20000]},
@@ -25,4 +27,30 @@ export function patchInsert(track:any,id:string,params:unknown){
 
 export function applyInsertPreset(track:any,id:string,name:string){
  const type=id.split('__')[0];const presets=Object.hasOwn(PACK_INSERT_PRESETS,type)?PACK_INSERT_PRESETS[type]:[];const preset=presets.find(p=>p.name===name);if(!preset)throw Error('Preset natif introuvable.');return patchInsert(track,id,preset.values);
+}
+
+export function editInsertLayout(track:any,action:unknown,slot:unknown,target:unknown,type:unknown){
+ if(!track||!Number.isInteger(slot)||Number(slot)<0||Number(slot)>=12)throw Error('Position invalide.');
+ const i=Number(slot),slots=Array.isArray(track.inserts)?track.inserts.slice():[];
+ if(slots.length>12||slots.some((v:unknown)=>v!==null&&typeof v!=='string'))throw Error('Rack invalide.');
+ if(!Array.isArray(track.inserts)&&track.effects&&Object.values(track.effects).some((v:any)=>v?.enabled===true))throw Error('Rack historique : ouvrir et sauvegarder dans Studio.');
+ while(slots.length<12)slots.push(null);
+ if(new Set(slots.filter(Boolean)).size!==slots.filter(Boolean).length)throw Error('Instances ambiguës.');
+ if(action==='add'){
+  if(slots[i]!==null||typeof type!=='string'||!Object.hasOwn(INSERT_CONTROLS,type))throw Error('Emplacement occupé ou effet non supporté.');
+  const id=type+'__'+crypto.randomUUID().replaceAll('-','');
+  const effects=track.effects??{};if(typeof effects!=='object'||Array.isArray(effects)||Object.hasOwn(effects,id))throw Error('État des effets invalide.');
+  effects[id]={enabled:true,...Object.fromEntries(Object.entries(INSERT_CONTROLS[type]).map(([k,v])=>[k,v[2]]))};
+  track.effects=effects;slots[i]=id;
+ }else if(action==='remove'){
+  const id=slots[i];if(!id||!track.effects||!Object.hasOwn(track.effects,id))throw Error('Insert introuvable.');
+  // Retain saved parameter values, as the native Studio removal does.
+  track.effects[id].enabled=false;
+  if(track.pluginComparisons&&Object.hasOwn(track.pluginComparisons,id))delete track.pluginComparisons[id];
+  slots[i]=null;
+ }else if(action==='move'){
+  if(!Number.isInteger(target)||Number(target)<0||Number(target)>=12||!slots[i])throw Error('Déplacement invalide.');
+  const j=Number(target);[slots[i],slots[j]]=[slots[j],slots[i]];
+ }else throw Error('Action invalide.');
+ track.inserts=slots;return slots;
 }
