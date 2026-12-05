@@ -1,4 +1,4 @@
-// Native numeric effect controls extracted from Studio registry. Unresolved expressions are not guessed.
+// Native registry numeric controls, including resolved shared definitions.
 export const EXTENDED_INSERT_CONTROLS:Record<string,Record<string,readonly [number,number,number]>>={
   "voxshift": {
     "tone": [
@@ -751,7 +751,7 @@ export const EXTENDED_INSERT_CONTROLS:Record<string,Record<string,readonly [numb
     ],
     "rate": [
       0,
-      1,
+      9,
       5
     ],
     "shape": [
@@ -1172,6 +1172,92 @@ export const EXTENDED_INSERT_CONTROLS:Record<string,Record<string,readonly [numb
       -12,
       6,
       0
+    ]
+  },
+  "voxdoubler": {
+    "voices": [
+      1,
+      4,
+      2
+    ],
+    "detune": [
+      0,
+      30,
+      8
+    ],
+    "delay": [
+      8,
+      70,
+      24
+    ],
+    "width": [
+      0,
+      1,
+      0.7
+    ],
+    "mix": [
+      0,
+      1,
+      0.3
+    ]
+  },
+  "voxmicmodel": {
+    "source": [
+      0,
+      3,
+      0
+    ],
+    "target": [
+      0,
+      3,
+      1
+    ],
+    "proximity": [
+      -9,
+      9,
+      0
+    ],
+    "presence": [
+      -9,
+      9,
+      0
+    ],
+    "air": [
+      -9,
+      9,
+      0
+    ],
+    "mix": [
+      0,
+      1,
+      1
+    ]
+  },
+  "voxwarm": {
+    "drive": [
+      0,
+      18,
+      3
+    ],
+    "bias": [
+      -1,
+      1,
+      0.1
+    ],
+    "tone": [
+      1500,
+      18000,
+      10000
+    ],
+    "mix": [
+      0,
+      1,
+      0.25
+    ],
+    "output": [
+      -18,
+      6,
+      -1
     ]
   }
 };
