@@ -86,6 +86,13 @@ async function studioCreateAllowed(db:D1Database,request:Request,member:string){
  await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_create_grants (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL)').run();
  return !!await db.prepare('SELECT g.token_hash FROM studio_mcp_create_grants g JOIN studio_mcp_tokens t ON t.token_hash=g.token_hash AND t.member_id=g.member_id WHERE g.token_hash=? AND g.member_id=? AND t.revoked_at IS NULL AND t.expires_at>?').bind(hash,member,Date.now()).first();
 }
+const studioRenameTool={name:'warlike_studio_rename_project',description:'Rename an owned Studio project using its current revision. Never replace tracks, audio, or mix settings.',inputSchema:{type:'object',properties:{projectId:{type:'string',pattern:'^[0-9a-fA-F-]{36}$'},name:{type:'string',minLength:1,maxLength:60},expectedRevision:{type:'integer',minimum:1}},required:['projectId','name','expectedRevision'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
+async function studioRenameAllowed(db:D1Database,request:Request,member:string){
+ const token=(request.headers.get('authorization')||'').slice(7);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');
+ await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_rename_grants (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL)').run();
+ return !!await db.prepare('SELECT g.token_hash FROM studio_mcp_rename_grants g JOIN studio_mcp_tokens t ON t.token_hash=g.token_hash AND t.member_id=g.member_id WHERE g.token_hash=? AND g.member_id=? AND t.revoked_at IS NULL AND t.expires_at>?').bind(hash,member,Date.now()).first();
+}
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -95,10 +102,22 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[])]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if(msg.params?.name===studioRenameTool.name){
+  if(!await studioRenameAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de renommage requise.'})});
+  const name=typeof args.name==='string'?args.name.trim():'',projectId=args.projectId,rev=args.expectedRevision;
+  if(Object.keys(args).length!==3||!name||name.length>60||typeof projectId!=='string'||!uuidPattern.test(projectId)||!Number.isSafeInteger(rev)||rev<1)return error(id,-32602,'Invalid rename parameters');
+  const now=Date.now();
+  const updated=await db.prepare("UPDATE studio_projects SET name=?,project_json=json_set(project_json,'$.name',?),revision=revision+1,updated_at=? WHERE id=? AND owner_id=? AND revision=? AND deleted_at IS NULL").bind(name,name,now,projectId,principal.member_id,rev).run();
+  if(!updated.meta.changes){
+   const row=await db.prepare('SELECT revision FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(projectId,principal.member_id).first<{revision:number}>();
+   return rpc(id,{isError:true,...resultText(row?{error:'Conflit de version.',code:'CONFLICT',revision:row.revision}:{error:'Projet introuvable.'})});
+  }
+  return rpc(id,resultText({id:projectId,name,revision:rev+1,updatedAt:now}));
+ }
  if(msg.params?.name===studioCreateTool.name){
   if(!await studioCreateAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de création requise.'})});
   const name=typeof args.name==='string'?args.name.trim():'',bpm=args.bpm??120,bars=args.bars??16;

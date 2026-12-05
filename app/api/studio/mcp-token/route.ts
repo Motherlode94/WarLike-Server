@@ -8,15 +8,16 @@ export async function POST(request:Request){
   if(request.headers.get('origin')!==new URL(request.url).origin)return reply({error:'Origine refusée'},403);
   const user=await identity();if(!user)return reply({error:'Connexion requise'},401);
   const body=await readJsonObject(request,1024);
-  if(Object.keys(body).some(k=>k!=='allowCreate')||(body.allowCreate!==undefined&&typeof body.allowCreate!=='boolean'))return reply({error:'Permission invalide'},400);
-  const allowCreate=body.allowCreate===true;
+  if(Object.keys(body).some(k=>!['allowCreate','allowRename'].includes(k))||(body.allowCreate!==undefined&&typeof body.allowCreate!=='boolean')||(body.allowRename!==undefined&&typeof body.allowRename!=='boolean'))return reply({error:'Permission invalide'},400);
+  const allowCreate=body.allowCreate===true,allowRename=body.allowRename===true;
   const db=database();await db.prepare(schema).run();
   await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_create_grants (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL)').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_rename_grants (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL)').run();
   const token='wls_'+btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');
   const now=Date.now(),expiresAt=now+3600000;
-  await db.batch([db.prepare('UPDATE studio_mcp_tokens SET revoked_at=? WHERE member_id=? AND revoked_at IS NULL').bind(now,user.id),db.prepare('INSERT INTO studio_mcp_tokens(token_hash,member_id,expires_at) VALUES(?,?,?)').bind(hash,user.id,expiresAt),...(allowCreate?[db.prepare('INSERT INTO studio_mcp_create_grants(token_hash,member_id) VALUES(?,?)').bind(hash,user.id)]:[])]);
-  return reply({token,expiresAt,scope:allowCreate?'studio:projects:read studio:projects:create':'studio:projects:read'},201);
+  await db.batch([db.prepare('UPDATE studio_mcp_tokens SET revoked_at=? WHERE member_id=? AND revoked_at IS NULL').bind(now,user.id),db.prepare('INSERT INTO studio_mcp_tokens(token_hash,member_id,expires_at) VALUES(?,?,?)').bind(hash,user.id,expiresAt),...(allowCreate?[db.prepare('INSERT INTO studio_mcp_create_grants(token_hash,member_id) VALUES(?,?)').bind(hash,user.id)]:[]),...(allowRename?[db.prepare('INSERT INTO studio_mcp_rename_grants(token_hash,member_id) VALUES(?,?)').bind(hash,user.id)]:[])]);
+  return reply({token,expiresAt,scope:['studio:projects:read',...(allowCreate?['studio:projects:create']:[]),...(allowRename?['studio:projects:rename']:[])].join(' ')},201);
  }catch(e){return errorResponse(e);}
 }
 export async function DELETE(request:Request){
