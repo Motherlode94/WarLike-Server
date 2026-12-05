@@ -53,7 +53,8 @@ export async function guardRequest(request: Request, env: { DB?: D1Database; WAR
     if(!env.DB)throw new HttpError(503,'Base de données indisponible.');
     if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw new HttpError(415,'JSON requis.');
     await rateLimit(env.DB,request.headers.get('cf-connecting-ip')||'unknown-client','studio-mcp-transport',120,60);
-    return withWarLikeAnonymous(()=>run(new Request(request,{body:await readLimitedBytes(request,16384)})));
+    const bytes=await readLimitedBytes(request,16384);
+    return withWarLikeAnonymous(()=>run(new Request(request,{body:bytes})));
   }
   // Private Studio API accepts only opaque revocable bearer credentials for its proxy.
   if(url.pathname.startsWith('/api/studio/')&&url.pathname!=='/api/studio/authorize'){
