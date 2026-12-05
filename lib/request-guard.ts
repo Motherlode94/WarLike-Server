@@ -47,6 +47,14 @@ export async function guardRequest(request: Request, env: { DB?: D1Database; WAR
     await rateLimit(env.DB,request.headers.get('cf-connecting-ip')||'unknown-client','studio-code-exchange',20,900);
     return withWarLikeAnonymous(()=>run(new Request(request,{body:bytes})));
   }
+  // MCP transport authenticates its own narrowly scoped credentials. Never
+  // admit a Studio credential to the general browser API.
+  if(url.pathname==='/api/mcp'&&request.method==='POST'&&/^Bearer wls_[A-Za-z0-9_-]{43}$/.test(request.headers.get('authorization')||'')){
+    if(!env.DB)throw new HttpError(503,'Base de données indisponible.');
+    if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw new HttpError(415,'JSON requis.');
+    await rateLimit(env.DB,request.headers.get('cf-connecting-ip')||'unknown-client','studio-mcp-transport',120,60);
+    return withWarLikeAnonymous(()=>run(new Request(request,{body:await readLimitedBytes(request,16384)})));
+  }
   // Private Studio API accepts only opaque revocable bearer credentials for its proxy.
   if(url.pathname.startsWith('/api/studio/')&&url.pathname!=='/api/studio/authorize'){
     const bearer=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
@@ -110,7 +118,7 @@ export async function guardRequest(request: Request, env: { DB?: D1Database; WAR
         if(api)throw new HttpError(403,'Modifie tes identifiants temporaires avant de continuer.');
         return new Response(null,{status:303,headers:{Location:'/mot-de-passe','Cache-Control':'no-store'}});
       }
-      if(!['GET','HEAD','POST'].includes(request.method)&&!((url.pathname.startsWith('/api/studio/projects/')||url.pathname.startsWith('/api/engine/projects/')||/^\/api\/creations\/[0-9a-f-]{36}$/.test(url.pathname))&&['PUT','DELETE'].includes(request.method)))throw new HttpError(405,'Méthode non autorisée.');
+      if(!['GET','HEAD','POST'].includes(request.method)&&!(url.pathname==='/api/studio/mcp-token'&&request.method==='DELETE')&&!((url.pathname.startsWith('/api/studio/projects/')||url.pathname.startsWith('/api/engine/projects/')||/^\/api\/creations\/[0-9a-f-]{36}$/.test(url.pathname))&&['PUT','DELETE'].includes(request.method)))throw new HttpError(405,'Méthode non autorisée.');
       if(['POST','PUT','DELETE'].includes(request.method)&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))throw new HttpError(403,'Origine refusée.');
       if(api)await limitApiRequest(env.DB,principal.id,request);
       if(['POST','PUT','DELETE'].includes(request.method)){
