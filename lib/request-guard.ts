@@ -17,6 +17,24 @@ export async function guardRequest(request: Request, env: { DB?: D1Database; WAR
   // Never dispatch HTTP tracing or tunnel methods, including on public pages.
   if (['TRACE','TRACK','CONNECT'].includes(request.method.toUpperCase())) throw new HttpError(405,'Méthode non autorisée.');
   if(isAppEndpoint(url.pathname))return applicationHttp(request,env);
+  // Public OAuth metadata and bounded token exchange for the Studio resource only.
+  if(url.origin==='https://warlike-server.pages.dev'){
+    const {ISSUER,RESOURCE,SCOPE,redeemCode}=await import('./studio-oauth.ts');
+    if(request.method==='GET'&&(url.pathname==='/.well-known/oauth-protected-resource'||url.pathname==='/.well-known/oauth-protected-resource/api/mcp')){
+      return Response.json({resource:RESOURCE,authorization_servers:[ISSUER],scopes_supported:[SCOPE],bearer_methods_supported:['header']},{headers:{'Cache-Control':'no-store'}});
+    }
+    if(request.method==='GET'&&url.pathname==='/.well-known/oauth-authorization-server'){
+      return Response.json({issuer:ISSUER,authorization_endpoint:ISSUER+'/connect/studio-oauth',token_endpoint:ISSUER+'/oauth/studio/token',response_types_supported:['code'],grant_types_supported:['authorization_code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none'],scopes_supported:[SCOPE],authorization_response_iss_parameter_supported:true},{headers:{'Cache-Control':'no-store'}});
+    }
+    if(url.pathname==='/oauth/studio/token'){
+      if(request.method!=='POST'||!env.DB)throw new HttpError(405,'Échange indisponible.');
+      if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')throw new HttpError(415,'Formulaire requis.');
+      await rateLimit(env.DB,request.headers.get('cf-connecting-ip')||'unknown-client','studio-oauth-token',30,60);
+      const bytes=await readLimitedBytes(request,8192);
+      const token=await redeemCode(env.DB,new URLSearchParams(new TextDecoder().decode(bytes)));
+      return Response.json(token||{error:'invalid_grant'},{status:token?200:400,headers:{'Cache-Control':'no-store','Pragma':'no-cache'}});
+    }
+  }
   // Only the operational health endpoint is public. Never expose private mailbox data here.
   if (url.pathname === '/api/health' && request.method === 'GET') {
     return withRequestIdentity(null, null, () => run(request));
