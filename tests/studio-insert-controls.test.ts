@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {patchInsert} from '../lib/studio-insert-controls.ts';
+import {patchInsert,applyInsertPreset,INSERT_CONTROLS} from '../lib/studio-insert-controls.ts';
 test('patch only the selected inserted effect',()=>{
  const track={inserts:['glue__abc','aura'],effects:{glue__abc:{enabled:true,ratio:3,threshold:-18},aura:{enabled:true,mix:.2}}};
  assert.deepEqual(patchInsert(track,'glue__abc',{ratio:2,enabled:false}),{ratio:2,enabled:false});
@@ -15,4 +15,14 @@ test('reject invalid parameter without partial mutation',()=>{
  assert.throws(()=>patchInsert(track,'color',{unknown:1}));
  assert.throws(()=>patchInsert(track,'glue',{ratio:2}));
  assert.throws(()=>patchInsert(track,'color',{enabled:1}));
+});
+
+test('native pack presets preserve bypass and reject unknown presets',()=>{
+ const track={inserts:['sibil'],effects:{sibil:{enabled:false,frequency:6500,threshold:-24,range:8,mix:1}}};
+ assert.ok(Object.keys(INSERT_CONTROLS).length>=33);
+ applyInsertPreset(track,'sibil','Soft Ess');
+ assert.equal(track.effects.sibil.range,6);
+ assert.equal(track.effects.sibil.enabled,false);
+ assert.throws(()=>applyInsertPreset(track,'sibil','Unknown'));
+ assert.throws(()=>patchInsert(track,'sibil',{frequency:12000}));
 });
