@@ -1,3 +1,4 @@
+import {analyzeSpectrum} from './studio-spectrum';
 // Bounded PCM WAV analysis. Sample peak, not true peak; RMS, not LUFS.
 export function analyzeWav(bytes:Uint8Array){
  if(bytes.byteLength<44||bytes.byteLength>12*1024*1024)throw Error('Taille WAV invalide.');
@@ -18,18 +19,24 @@ export function analyzeWav(bytes:Uint8Array){
  const count=size/(bits/8),frames=size/align;
  let peak=0,sum=0,clipped=0;
  const perChannel=Array.from({length:channels},()=>({peak:0,sum:0,clipped:0}));
- for(let i=0,p=data;i<count;i++,p+=bits/8){
+ function sampleAt(i:number){
+  const p=data+i*(bits/8);
   let x:number;
   if(encoding===3)x=v.getFloat32(p,true);
   else if(bits===16)x=v.getInt16(p,true)/32768;
   else if(bits===24){const raw=bytes[p]|bytes[p+1]<<8|bytes[p+2]<<16;x=(raw<<8>>8)/8388608;}
   else x=v.getInt32(p,true)/2147483648;
   if(!Number.isFinite(x)||Math.abs(x)>1000)throw Error('Échantillon invalide.');
+  return x;
+ }
+ for(let i=0;i<count;i++){
+  const x=sampleAt(i);
   const a=Math.abs(x),c=perChannel[i%channels],clip=encoding===3?a>=1:x<=-1||x>=1-1/2**(bits-1);
   peak=Math.max(peak,a);sum+=x*x;c.peak=Math.max(c.peak,a);c.sum+=x*x;
   if(clip){clipped++;c.clipped++;}
  }
  const db=(x:number)=>x>0?20*Math.log10(x):null;
  const rms=Math.sqrt(sum/count);
- return {sampleRate:rate,channels,bits,encoding:encoding===3?'float':'pcm',frames,durationSeconds:frames/rate,samplePeakDbfs:db(peak),rmsDbfs:db(rms),crestFactorDb:rms>0?20*Math.log10(peak/rms):null,clippedSamples:clipped,clippedSampleFraction:clipped/count,perChannel:perChannel.map(c=>({samplePeakDbfs:db(c.peak),rmsDbfs:db(Math.sqrt(c.sum/frames)),clippedSamples:c.clipped}))};
+ const spectrum=analyzeSpectrum(frames,rate,channels,(frame,channel)=>sampleAt(frame*channels+channel));
+ return {spectrum,sampleRate:rate,channels,bits,encoding:encoding===3?'float':'pcm',frames,durationSeconds:frames/rate,samplePeakDbfs:db(peak),rmsDbfs:db(rms),crestFactorDb:rms>0?20*Math.log10(peak/rms):null,clippedSamples:clipped,clippedSampleFraction:clipped/count,perChannel:perChannel.map(c=>({samplePeakDbfs:db(c.peak),rmsDbfs:db(Math.sqrt(c.sum/frames)),clippedSamples:c.clipped}))};
 }
