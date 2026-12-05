@@ -78,6 +78,106 @@ async function studioMcpPrincipal(db:D1Database,request:Request){
  return db.prepare("SELECT t.member_id FROM studio_mcp_tokens t JOIN members m ON m.id=t.member_id LEFT JOIN member_controls c ON c.member_id=m.id LEFT JOIN hub_memberships h ON h.member_id=m.id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>? AND COALESCE(c.status,'active')='active' AND h.status='active'").bind(hash,Date.now()).first<{member_id:string}>();
 }
 const studioListTool={name:'warlike_studio_list_projects',description:'List private Studio cloud project metadata owned by the authenticated member. Read only.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+const studioGetTool={name:'warlike_studio_get_project',description:'Read the metadata and current revision of one private Studio cloud project owned by the authenticated member. No audio or mix settings.',inputSchema:{type:'object',properties:{projectId:{type:'string',pattern:'^[0-9a-fA-F-]{36}
+ const principal=await studioMcpPrincipal(db,request);
+ if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
+ let msg:any;try{msg=await limitedBody(request)}catch{return error(null,-32700,'Invalid JSON')}
+ if(!msg||Array.isArray(msg)||msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return error(null,-32600,'Invalid request');
+ const id=msg.id??null;
+ if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
+ if(msg.method==='notifications/initialized')return new Response(null,{status:204});
+ if(msg.method==='ping')return rpc(id,{});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool]});
+ if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
+ const args=msg.params?.arguments??{};
+ if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if(msg.params?.name===studioGetTool.name){
+  if(Object.keys(args).length!==1||typeof args.projectId!=='string'||!uuidPattern.test(args.projectId))return error(id,-32602,'Invalid projectId');
+  const row=await db.prepare('SELECT id,name,revision,created_at,updated_at FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(args.projectId,principal.member_id).first();
+  return row?rpc(id,resultText({project:row})):rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
+ }
+ if(msg.params?.name!==studioListTool.name||Object.keys(args).length)return error(id,-32602,'Invalid tool or arguments');
+ const rows=await db.prepare('SELECT id,name,revision,updated_at FROM studio_projects WHERE owner_id=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200').bind(principal.member_id).all();
+ return rpc(id,resultText({projects:rows.results||[]}));
+}
+export async function POST(request:Request){
+ if(!config.DB)return response({error:'D1 not configured'},503);
+ if(/^Bearer wls_/.test(request.headers.get('authorization')||''))return studioMcpRead(request,config.DB);
+ if(!await authorized(request,config.WARLIKE_MCP_TOKEN))return response({error:'Not authorized'},401);
+ let msg:any;try{msg=await limitedBody(request)}catch{return error(null,-32700,'Invalid JSON')}
+ if(!msg||msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return error(msg?.id,-32600,'Invalid JSON-RPC request');
+ const id=msg.id??null;
+ if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Server MCP Relay',version:'0.1.0'}});
+ if(msg.method==='notifications/initialized')return new Response(null,{status:202});
+ if(msg.method==='ping')return rpc(id,{});
+ if(msg.method==='tools/list')return rpc(id,{tools:[listSessionsTool,...sessionTools]});
+ if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
+ const name=msg.params?.name,args=msg.params?.arguments||{};
+ if(name==='warlike_list_sessions'){
+  if(Object.keys(args).length)return error(id,-32602,'Invalid arguments');
+  await ensureSchema(config.DB);
+  const active=await config.DB.prepare('SELECT id,permission,last_seen FROM mcp_editor_sessions WHERE last_seen>? ORDER BY last_seen DESC LIMIT 30').bind(Date.now()-30000).all<{id:string;permission:string;last_seen:number}>();
+  return rpc(id,resultText({sessions:active.results||[]}));
+ }
+ if(name==='warlike_command_result'){
+  await ensureSchema(config.DB);
+  if(typeof args.commandId!=='string'||!uuidPattern.test(args.commandId)||typeof args.sessionId!=='string'||!uuidPattern.test(args.sessionId)||Object.keys(args).some((key:string)=>!['commandId','sessionId'].includes(key)))return error(id,-32602,'Invalid commandId or sessionId');
+  const command=await config.DB.prepare('SELECT state,result FROM mcp_editor_commands WHERE id=? AND session_id=?').bind(args.commandId,args.sessionId).first<{state:string;result:string|null}>();
+  return rpc(id,resultText(command?{state:command.state,result:command.result?JSON.parse(command.result):null}:{state:'not_found'}));
+ }
+ if(!tools.some(t=>t.name===name)||!validArguments(name,args))return error(id,-32602,'Invalid tool or arguments');
+ await ensureSchema(config.DB);
+ const session=await config.DB.prepare('SELECT id,permission FROM mcp_editor_sessions WHERE id=? AND last_seen > ? LIMIT 1').bind(args.sessionId,Date.now()-30000).first<{id:string;permission:string}>();
+ if(!session)return rpc(id,{isError:true,...resultText({error:'Aucun onglet WarLike Engine autorisé et connecté.'})});
+ if(!['warlike_list_objects','warlike_get_component'].includes(name)&&session.permission!=='edit')return rpc(id,{isError:true,...resultText({error:'L’onglet Engine est connecté en lecture seule.'})});
+ const commandId=crypto.randomUUID(),now=Date.now();
+ await config.DB.prepare("INSERT INTO mcp_editor_commands(id,session_id,kind,args,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").bind(commandId,session.id,name,JSON.stringify(args),'pending',now,now).run();
+ return rpc(id,resultText({state:'pending',commandId,note:'Utiliser warlike_command_result après exécution par l’onglet Engine.'}));
+}
+export async function GET(request:Request){
+ if(!config.DB)return response({error:'D1 not configured'},503);
+ if(request.headers.get('origin')&&request.headers.get('origin')!==serverOrigin)return response({error:'Origin refused'},403);
+ if(!await authorized(request,config.WARLIKE_MCP_EDITOR_TOKEN))return response({error:'Unauthorized'},401);
+ await ensureSchema(config.DB);
+ const url=new URL(request.url),id=url.searchParams.get('session');
+ if(!id||!/^[0-9a-f-]{36}$/i.test(id))return response({error:'Invalid session'},400);
+ const now=Date.now();
+ const heartbeat=await config.DB.prepare('UPDATE mcp_editor_sessions SET last_seen=? WHERE id=? AND last_seen>?').bind(now,id,now-30000).run();
+ if((heartbeat.meta?.changes||0)!==1)return response({error:'Session disconnected or expired'},404);
+ await config.DB.prepare("UPDATE mcp_editor_commands SET state='expired',updated_at=? WHERE session_id=? AND state='pending' AND created_at<?").bind(now,id,now-60000).run();
+ const row=await config.DB.prepare("SELECT id,kind,args FROM mcp_editor_commands WHERE session_id=? AND state='pending' AND created_at>? ORDER BY created_at LIMIT 1").bind(id,now-60000).first<{id:string;kind:string;args:string}>();
+ return response({command:row?{id:row.id,name:row.kind,args:JSON.parse(row.args)}:null});
+}
+export async function PUT(request:Request){
+ if(!config.DB)return response({error:'D1 not configured'},503);
+ if(request.headers.get('origin')&&request.headers.get('origin')!==serverOrigin)return response({error:'Origin refused'},403);
+ if(!await authorized(request,config.WARLIKE_MCP_EDITOR_TOKEN))return response({error:'Unauthorized'},401);
+ let body:any;try{body=await limitedBody(request)}catch{return response({error:'Invalid JSON'},400)}
+ await ensureSchema(config.DB);
+ const now=Date.now();
+ if(body?.action==='connect'&&['read','edit'].includes(body.permission)){
+  const id=crypto.randomUUID();
+  await config.DB.prepare('INSERT INTO mcp_editor_sessions(id,created_at,last_seen,permission) VALUES(?,?,?,?)').bind(id,now,now,body.permission).run();
+  return response({session:id});
+ }
+ if(body?.action==='result'&&typeof body.session==='string'&&typeof body.commandId==='string'){
+  const result=JSON.stringify(body.result??null);
+  if(result.length>8192)return response({error:'Result too large'},413);
+  const done=await config.DB.prepare("UPDATE mcp_editor_commands SET result=?,state='complete',updated_at=? WHERE id=? AND session_id=? AND state='pending' AND created_at>?").bind(result,now,body.commandId,body.session,now-60000).run();
+  return response({accepted:(done.meta?.changes||0)>0});
+ }
+ if(body?.action==='disconnect'&&typeof body.session==='string'){
+  await config.DB.prepare("UPDATE mcp_editor_commands SET state='cancelled',updated_at=? WHERE session_id=? AND state='pending'").bind(now,body.session).run();
+  await config.DB.prepare('DELETE FROM mcp_editor_sessions WHERE id=?').bind(body.session).run();
+  return response({disconnected:true});
+ }
+ return response({error:'Invalid action'},400);
+}
+export async function OPTIONS(request:Request){
+ if(request.headers.get('origin')!==serverOrigin)return new Response(null,{status:403});
+ return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':serverOrigin,'Access-Control-Allow-Methods':'GET,PUT,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type','Access-Control-Max-Age':'600'}});
+}
+}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
