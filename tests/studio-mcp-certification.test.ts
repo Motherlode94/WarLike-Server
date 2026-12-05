@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mailDatabase} from './mail-database.ts';
 import {studioAudioPrincipal} from '../lib/studio-audio-access.ts';
-import {CLIENT,REDIRECT,RESOURCE,issueCode,redeemCode,validAuthorization} from '../lib/studio-oauth.ts';
+import {CLIENT,REDIRECT,RESOURCE,issueCode,redeemCode,validAuthorization,parseStudioScopes} from '../lib/studio-oauth.ts';
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 const challenge=async(s:string)=>btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 test('audio permissions remain separate, expire and revoke',async()=>{
@@ -42,5 +42,26 @@ test('OAuth PKCE rejects wrong verifier, consumes code once, and grants no audio
   const req=new Request(RESOURCE,{headers:{Authorization:'Bearer '+result.access_token}});
   assert.equal(await studioAudioPrincipal(db,req),null);
   assert.equal(await studioAudioPrincipal(db,req,'write'),null);
+ }finally{sql.close();}
+});
+
+test('OAuth selected scopes yield only matching grants and cannot be escalated at redemption',async()=>{
+ const {db,sql,alice}=mailDatabase();
+ try{
+  const verifier='Q'.repeat(43),c=await challenge(verifier);
+  assert.equal(parseStudioScopes('studio:projects:read unknown'),null);
+  assert.equal(parseStudioScopes('studio:projects:mix'),null);
+  assert.equal(parseStudioScopes('studio:projects:read studio:projects:read'),null);
+  const scope='studio:projects:read studio:projects:mix studio:assets:read';
+  const code=await issueCode(db,alice.id,c,scope);
+  const p=new URLSearchParams({grant_type:'authorization_code',client_id:CLIENT,redirect_uri:REDIRECT,resource:RESOURCE,code,code_verifier:verifier,scope:'studio:projects:read studio:assets:write'});
+  const result=await redeemCode(db,p);assert.ok(result);assert.equal(result.scope,scope);
+  const req=new Request(RESOURCE,{headers:{Authorization:'Bearer '+result.access_token}});
+  assert.equal((await studioAudioPrincipal(db,req))?.member_id,alice.id);
+  assert.equal(await studioAudioPrincipal(db,req,'write'),null);
+  const tokenHash=await hash(result.access_token);
+  assert.equal((await db.prepare('SELECT member_id FROM studio_mcp_mix_grants WHERE token_hash=?').bind(tokenHash).first<{member_id:string}>())?.member_id,alice.id);
+  assert.equal(await db.prepare('SELECT member_id FROM studio_mcp_create_grants WHERE token_hash=?').bind(tokenHash).first(),null);
+  assert.equal(await redeemCode(db,p),null);
  }finally{sql.close();}
 });
