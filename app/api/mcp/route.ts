@@ -68,8 +68,35 @@ async function ensureSchema(db:D1Database){
 const limitedBody=async(request:Request)=>{
  const raw=await request.text();if(raw.length>16384)throw Error('Body too large');return JSON.parse(raw);
 };
+// Studio uses a separate, revocable member-scoped credential. The shared
+// Engine relay token never authorizes access to private Studio projects.
+async function studioMcpPrincipal(db:D1Database,request:Request){
+ const match=/^Bearer (wls_[A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization')||'');
+ if(!match)return null;
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(match[1]))),b=>b.toString(16).padStart(2,'0')).join('');
+ await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_tokens (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER)').run();
+ return db.prepare("SELECT t.member_id FROM studio_mcp_tokens t JOIN members m ON m.id=t.member_id LEFT JOIN member_controls c ON c.member_id=m.id LEFT JOIN hub_memberships h ON h.member_id=m.id WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>? AND COALESCE(c.status,'active')='active' AND h.status='active'").bind(hash,Date.now()).first<{member_id:string}>();
+}
+const studioListTool={name:'warlike_studio_list_projects',description:'List private Studio cloud project metadata owned by the authenticated member. Read only.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+async function studioMcpRead(request:Request,db:D1Database){
+ const principal=await studioMcpPrincipal(db,request);
+ if(!principal)return response({error:'Not authorized'},401);
+ let msg:any;try{msg=await limitedBody(request)}catch{return error(null,-32700,'Invalid JSON')}
+ if(!msg||Array.isArray(msg)||msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return error(null,-32600,'Invalid request');
+ const id=msg.id??null;
+ if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
+ if(msg.method==='notifications/initialized')return new Response(null,{status:204});
+ if(msg.method==='ping')return rpc(id,{});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool]});
+ if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
+ const args=msg.params?.arguments??{};
+ if(msg.params?.name!==studioListTool.name||!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)return error(id,-32602,'Invalid tool or arguments');
+ const rows=await db.prepare('SELECT id,name,revision,updated_at FROM studio_projects WHERE owner_id=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200').bind(principal.member_id).all();
+ return rpc(id,resultText({projects:rows.results||[]}));
+}
 export async function POST(request:Request){
  if(!config.DB)return response({error:'D1 not configured'},503);
+ if(/^Bearer wls_/.test(request.headers.get('authorization')||''))return studioMcpRead(request,config.DB);
  if(!await authorized(request,config.WARLIKE_MCP_TOKEN))return response({error:'Not authorized'},401);
  let msg:any;try{msg=await limitedBody(request)}catch{return error(null,-32700,'Invalid JSON')}
  if(!msg||msg.jsonrpc!=='2.0'||typeof msg.method!=='string')return error(msg?.id,-32600,'Invalid JSON-RPC request');
