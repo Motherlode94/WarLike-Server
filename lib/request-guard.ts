@@ -77,6 +77,16 @@ export async function guardRequest(request: Request, env: { DB?: D1Database; WAR
     const bytes=await readLimitedBytes(request,16384);
     return withWarLikeAnonymous(()=>run(new Request(request,{body:bytes})));
   }
+  // Scoped upload endpoint, never grants general browser API identity.
+  if(/^\/api\/studio\/mcp-audio\/[0-9a-f-]{36}$/i.test(url.pathname)){
+    if(request.method!=='POST')throw new HttpError(405,'Méthode non autorisée.');
+    if(!/^Bearer wls_[A-Za-z0-9_-]{43}$/.test(request.headers.get('authorization')||''))throw new HttpError(401,'Autorisation audio requise.');
+    if(!env.DB)throw new HttpError(503,'Base de données indisponible.');
+    if(!request.headers.get('content-type')?.startsWith('multipart/form-data;'))throw new HttpError(415,'Multipart requis.');
+    await rateLimit(env.DB,request.headers.get('cf-connecting-ip')||'unknown-client','studio-mcp-audio-upload',10,60);
+    const bytes=await readLimitedBytes(request,13*1024*1024);
+    return withWarLikeAnonymous(()=>run(new Request(request,{body:bytes})));
+  }
   // This exact route authenticates its own narrowly scoped audio bearer.
   if(/^\/api\/studio\/mcp-audio\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/i.test(url.pathname)){
     if(request.method!=='GET')throw new HttpError(405,'Méthode non autorisée.');
