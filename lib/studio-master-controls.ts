@@ -39,3 +39,29 @@ export function patchMaster(project:any,args:Record<string,unknown>){
  }
  Object.assign(v[id],changes);project.mastering=v;return {moduleId:id,changes};
 }
+
+export const MASTER_PRESETS: {name:string;description:string;settings:Record<string,Record<string,number|boolean>>}[]=[
+  {name:'Départ neutre',description:'Tous les inserts sont vides. Construis ton mastering à partir du mix.',settings:{}},
+  {name:'Gentle Finish',description:'EQ léger, compression douce et plafond à −1 dBFS.',settings:{balance:{enabled:true,cut:25,low:0,mid:0,high:.75},press:{enabled:true,threshold:-16,ratio:1.5,attack:30,release:250,makeup:.5},peak:{enabled:true,drive:1,ceiling:-1,release:160}}},
+  {name:'Trap Focus',description:'Présence et grave contrôlé, compression modérée, plafond à −1 dBFS.',settings:{balance:{enabled:true,cut:25,low:.5,mid:.5,high:1},press:{enabled:true,threshold:-18,ratio:2,attack:30,release:150,makeup:1},peak:{enabled:true,drive:2,ceiling:-1,release:100}}},
+  {name:'R&B Silk',description:'Courbe douce et transitoires préservées, plafond à −1,5 dBFS.',settings:{balance:{enabled:true,cut:25,low:.25,mid:-.5,high:.75},press:{enabled:true,threshold:-18,ratio:1.5,attack:45,release:350,makeup:.5},peak:{enabled:true,drive:1,ceiling:-1.5,release:180}}},
+  {name:'Afro Groove',description:'Kick et basse lisibles, haut du spectre aéré, compression légère pour préserver la danse.',settings:{balance:{enabled:true,cut:24,low:.25,mid:-.25,high:.75},press:{enabled:true,threshold:-17,ratio:1.6,attack:35,release:220,makeup:.5},peak:{enabled:true,drive:.75,ceiling:-1.2,release:140}}},
+  {name:'Amapiano Deep',description:'Préserve la dynamique du log drum et la séparation grave/kick sans gonfler artificiellement le sub.',settings:{balance:{enabled:true,cut:20,low:0,mid:-.25,high:.5},press:{enabled:true,threshold:-16,ratio:1.4,attack:45,release:300,makeup:0},peak:{enabled:true,drive:.5,ceiling:-1.3,release:180}}},
+  {name:'Afrobeats Air',description:'Vocaux lumineux et percussions présentes, compression de bus discrète.',settings:{balance:{enabled:true,cut:26,low:.25,mid:.25,high:1},press:{enabled:true,threshold:-18,ratio:1.7,attack:30,release:200,makeup:.5},peak:{enabled:true,drive:1,ceiling:-1.2,release:140}}},
+  {name:'Alternative Rock Punch',description:'Guitares distinctes, caisse claire affirmée et attaques préservées.',settings:{balance:{enabled:true,cut:28,low:0,mid:.5,high:.5},press:{enabled:true,threshold:-17,ratio:2,attack:30,release:160,makeup:.5},peak:{enabled:true,drive:1,ceiling:-1.2,release:120}}},
+  {name:'Indie Rock Warm',description:'Texture douce, peu de compression et transitoires naturelles.',settings:{balance:{enabled:true,cut:25,low:.5,mid:-.25,high:0},press:{enabled:true,threshold:-15,ratio:1.5,attack:45,release:260,makeup:0},peak:{enabled:true,drive:.5,ceiling:-1.5,release:180}}},
+  {name:'Heavy Alternative',description:'Bas médium contenu et contrôle modéré des crêtes de batterie/guitare.',settings:{balance:{enabled:true,cut:30,low:-.25,mid:.5,high:.5},press:{enabled:true,threshold:-18,ratio:2.2,attack:25,release:140,makeup:.5},peak:{enabled:true,drive:1.5,ceiling:-1,release:110}}}
+];
+export function applyMasterPresetSafe(project:any,name:unknown){
+ const selected=MASTER_PRESETS.find(p=>p.name===name);
+ if(!selected)throw Error('Preset mastering inconnu.');
+ const v=rack(project);
+ if(v.rackVersion===2||(v.macros??[]).length||Object.keys(v.splits??{}).length)throw Error('Rack avancé : appliquer le preset dans Studio.');
+ const active=Array.isArray(v.inserts)?v.inserts.filter(Boolean):Object.keys(v).filter(k=>v[k]?.enabled===true);
+ if(active.length)throw Error('Le rack doit être vide : aucun remplacement automatique.');
+ const inserts=Object.keys(selected.settings);
+ const next:Record<string,any>={...v,inserts:[...inserts,...Array(12-inserts.length).fill(null)],bypass:v.bypass===true};
+ for(const [id,settings] of Object.entries(selected.settings))next[id]={...settings};
+ project.mastering=next;
+ return {preset:selected.name,inserts:next.inserts,bypass:next.bypass};
+}
