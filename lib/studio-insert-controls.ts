@@ -26,3 +26,30 @@ export function patchInsert(track:any,id:string,params:unknown){
 export function applyInsertPreset(track:any,id:string,name:string){
  const type=id.split('__')[0];const presets=Object.hasOwn(PACK_INSERT_PRESETS,type)?PACK_INSERT_PRESETS[type]:[];const preset=presets.find(p=>p.name===name);if(!preset)throw Error('Preset natif introuvable.');return patchInsert(track,id,preset.values);
 }
+
+export function editInsert(track:any,action:unknown,slot:unknown,targetSlot:unknown,type:unknown,preset:unknown){
+ if(!Array.isArray(track?.inserts)||track.inserts.length!==12||!track.effects||typeof track.effects!=='object'||Array.isArray(track.effects))throw Error('Rack non normalisé.');
+ if(typeof slot!=='number'||!Number.isInteger(slot)||slot<0||slot>=12)throw Error('Slot invalide.');
+ const id=track.inserts[slot];
+ if(action==='add'){
+  if(id!==null||typeof type!=='string'||!Object.hasOwn(INSERT_CONTROLS,type))throw Error('Slot occupé ou effet non pris en charge.');
+  const newId=type+'__'+crypto.randomUUID().replaceAll('-','');
+  track.effects[newId]={enabled:false,...Object.fromEntries(Object.entries(INSERT_CONTROLS[type]).map(([k,v])=>[k,v[2]]))};
+  track.inserts[slot]=newId;return {insertId:newId,slot};
+ }
+ if(typeof id!=='string'||!Object.hasOwn(track.effects,id)||track.inserts.filter((x:unknown)=>x===id).length!==1)throw Error('Insert absent ou ambigu.');
+ if(action==='remove'){
+  track.inserts[slot]=null;track.effects[id].enabled=false;return {insertId:id,slot};
+ }
+ if(action==='move'){
+  if(typeof targetSlot!=='number'||!Number.isInteger(targetSlot)||targetSlot<0||targetSlot>=12||targetSlot===slot)throw Error('Destination invalide.');
+  [track.inserts[slot],track.inserts[targetSlot]]=[track.inserts[targetSlot],id];return {insertId:id,slot:targetSlot};
+ }
+ if(action==='preset'){
+  const kind=id.split('__')[0];
+  const selected=Object.hasOwn(PACK_INSERT_PRESETS,kind)?PACK_INSERT_PRESETS[kind].find(p=>p.name===preset):undefined;
+  if(!selected)throw Error('Preset natif introuvable.');
+  return {insertId:id,slot,changes:patchInsert(track,id,selected.values)};
+ }
+ throw Error('Action invalide.');
+}
