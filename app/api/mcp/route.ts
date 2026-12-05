@@ -93,6 +93,15 @@ async function studioRenameAllowed(db:D1Database,request:Request,member:string){
  await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_rename_grants (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL)').run();
  return !!await db.prepare('SELECT g.token_hash FROM studio_mcp_rename_grants g JOIN studio_mcp_tokens t ON t.token_hash=g.token_hash AND t.member_id=g.member_id WHERE g.token_hash=? AND g.member_id=? AND t.revoked_at IS NULL AND t.expires_at>?').bind(hash,member,Date.now()).first();
 }
+const mixerFields={volume:{type:'number',minimum:-48,maximum:12},pan:{type:'number',minimum:-1,maximum:1},mute:{type:'boolean'},solo:{type:'boolean'}};
+const studioMixerGet={name:'warlike_studio_get_mixer',description:'Read saved cloud track faders, pans, mute and solo. Requires mixer permission.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+const studioMixerSet={name:'warlike_studio_set_track_mix',description:'Update only selected saved cloud track mixer fields, with revision protection. Does not control live playback.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string',minLength:1,maxLength:128},expectedRevision:{type:'integer',minimum:1},...mixerFields},required:['projectId','trackId','expectedRevision'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
+async function studioMixAllowed(db:D1Database,request:Request,member:string){
+ const token=(request.headers.get('authorization')||'').slice(7);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');
+ await db.prepare('CREATE TABLE IF NOT EXISTS studio_mcp_mix_grants (token_hash TEXT PRIMARY KEY, member_id TEXT NOT NULL)').run();
+ return !!await db.prepare('SELECT g.token_hash FROM studio_mcp_mix_grants g JOIN studio_mcp_tokens t ON t.token_hash=g.token_hash AND t.member_id=g.member_id WHERE g.token_hash=? AND g.member_id=? AND t.revoked_at IS NULL AND t.expires_at>?').bind(hash,member,Date.now()).first();
+}
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -102,10 +111,31 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[])]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if([studioMixerGet.name,studioMixerSet.name].includes(msg.params?.name)){
+  if(!await studioMixAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de mixage requise.'})});
+  const projectId=args.projectId,write=msg.params.name===studioMixerSet.name;
+  if(typeof projectId!=='string'||!uuidPattern.test(projectId)||(!write&&Object.keys(args).length!==1))return error(id,-32602,'Invalid projectId');
+  const row=await db.prepare('SELECT project_json,revision FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(projectId,principal.member_id).first<{project_json:string;revision:number}>();
+  if(!row)return rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
+  const project=JSON.parse(row.project_json);
+  if(!Array.isArray(project.tracks)||project.tracks.length>64)return rpc(id,{isError:true,...resultText({error:'Projet invalide.'})});
+  if(!write)return rpc(id,resultText({projectId,revision:row.revision,tracks:project.tracks.map((t:any)=>({id:t.id,name:t.name,type:t.type,volume:t.volume,pan:t.pan,mute:t.mute,solo:t.solo}))}));
+  const keys=Object.keys(args).filter(k=>!['projectId','trackId','expectedRevision'].includes(k));
+  if(!keys.length||keys.some(k=>!Object.hasOwn(mixerFields,k))||typeof args.trackId!=='string'||args.trackId.length>128||!Number.isSafeInteger(args.expectedRevision)||args.expectedRevision<1)return error(id,-32602,'Invalid mixer parameters');
+  for(const k of keys){const v=args[k];if(k==='volume'?(typeof v!=='number'||!Number.isFinite(v)||v< -48||v>12):k==='pan'?(typeof v!=='number'||!Number.isFinite(v)||v< -1||v>1):typeof v!=='boolean')return error(id,-32602,'Invalid mixer value');}
+  if(row.revision!==args.expectedRevision)return rpc(id,{isError:true,...resultText({error:'Conflit de version.',code:'CONFLICT',revision:row.revision})});
+  const matches=project.tracks.filter((t:any)=>t.id===args.trackId);
+  if(matches.length!==1)return rpc(id,{isError:true,...resultText({error:'Piste introuvable ou ambiguë.'})});
+  for(const k of keys)matches[0][k]=args[k];
+  const raw=JSON.stringify(project),now=Date.now();if(raw.length>800000)return error(id,-32602,'Project too large');
+  const updated=await db.prepare('UPDATE studio_projects SET project_json=?,revision=revision+1,updated_at=? WHERE id=? AND owner_id=? AND revision=? AND deleted_at IS NULL').bind(raw,now,projectId,principal.member_id,row.revision).run();
+  if(!updated.meta.changes)return rpc(id,{isError:true,...resultText({error:'Conflit de version ou projet absent.',code:'CONFLICT'})});
+  return rpc(id,resultText({projectId,trackId:args.trackId,revision:row.revision+1,updatedAt:now,changes:Object.fromEntries(keys.map(k=>[k,args[k]]))}));
+ }
  if(msg.params?.name===studioRenameTool.name){
   if(!await studioRenameAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de renommage requise.'})});
   const name=typeof args.name==='string'?args.name.trim():'',projectId=args.projectId,rev=args.expectedRevision;
