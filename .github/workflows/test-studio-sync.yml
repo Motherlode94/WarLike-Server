@@ -3,21 +3,37 @@ on:
   pull_request:
     paths:
       - 'app/api/studio/**'
+      - 'app/api/mcp/**'
+      - 'app/connect/studio*/**'
+      - 'app/oauth/**'
+      - 'app/.well-known/**'
+      - 'lib/studio-*.ts'
       - 'lib/request-guard.ts'
-      - 'drizzle/0008_studio_projects.sql'
-      - 'tests/studio-projects.test.ts'
-      - 'tests/studio-pairing.test.ts'
-      - 'lib/studio-pairing.ts'
-      - 'drizzle/0009_studio_pairing.sql'
+      - 'lib/application-access.ts'
+      - 'drizzle/**'
+      - 'tests/studio-*.test.ts'
+      - 'tests/mail-database.ts'
       - '.github/workflows/test-studio-sync.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
   push:
     branches: [main]
     paths:
       - 'app/api/studio/**'
+      - 'app/api/mcp/**'
+      - 'app/connect/studio*/**'
+      - 'app/oauth/**'
+      - 'app/.well-known/**'
+      - 'lib/studio-*.ts'
       - 'lib/request-guard.ts'
-      - 'drizzle/0008_studio_projects.sql'
-      - 'tests/studio-projects.test.ts'
+      - 'lib/application-access.ts'
+      - 'drizzle/**'
+      - 'tests/studio-*.test.ts'
+      - 'tests/mail-database.ts'
       - '.github/workflows/test-studio-sync.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -28,8 +44,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Validate real D1 migrations and Studio project ownership
-        run: node --experimental-strip-types --test tests/studio-projects.test.ts tests/studio-pairing.test.ts
+      - name: Run all Studio tests, including private ownership and DSP controls
+        run: node --experimental-strip-types --test tests/studio-*.test.ts
       - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa
         with:
           version: '11.25.0'
