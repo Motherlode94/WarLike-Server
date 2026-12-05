@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mailDatabase} from './mail-database.ts';
 import {studioAudioPrincipal} from '../lib/studio-audio-access.ts';
-import {CLIENT,REDIRECT,RESOURCE,issueCode,redeemCode,validAuthorization,parseStudioScopes} from '../lib/studio-oauth.ts';
+import {CLIENT,REDIRECT,RESOURCE,issueCode,redeemCode,validAuthorization,parseStudioScopes,refreshStudioToken,revokeStudioOAuth} from '../lib/studio-oauth.ts';
 const hash=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 const challenge=async(s:string)=>btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
 test('audio permissions remain separate, expire and revoke',async()=>{
@@ -63,5 +63,36 @@ test('OAuth selected scopes yield only matching grants and cannot be escalated a
   assert.equal((await db.prepare('SELECT member_id FROM studio_mcp_mix_grants WHERE token_hash=?').bind(tokenHash).first<{member_id:string}>())?.member_id,alice.id);
   assert.equal(await db.prepare('SELECT member_id FROM studio_mcp_create_grants WHERE token_hash=?').bind(tokenHash).first(),null);
   assert.equal(await redeemCode(db,p),null);
+ }finally{sql.close();}
+});
+
+test('refresh rotates tokens, narrows scopes and revokes family on replay',async()=>{
+ const {db,sql,alice}=mailDatabase();
+ try{
+  const verifier='R'.repeat(43),code=await issueCode(db,alice.id,await challenge(verifier),'studio:projects:read studio:assets:read');
+  const initial=await redeemCode(db,new URLSearchParams({grant_type:'authorization_code',client_id:CLIENT,redirect_uri:REDIRECT,resource:RESOURCE,code,code_verifier:verifier}));
+  assert.ok(initial);assert.ok(initial.refresh_token);
+  const p=new URLSearchParams({grant_type:'refresh_token',client_id:CLIENT,refresh_token:initial.refresh_token,scope:'studio:projects:read studio:assets:write'});
+  assert.equal(await refreshStudioToken(db,p),null);
+  p.set('scope','studio:projects:read studio:assets:read');
+  const next=await refreshStudioToken(db,p);assert.ok(next);assert.notEqual(next.refresh_token,initial.refresh_token);
+  const req=(token:string)=>new Request(RESOURCE,{headers:{Authorization:'Bearer '+token}});
+  assert.equal(await studioAudioPrincipal(db,req(initial.access_token)),null);
+  assert.equal((await studioAudioPrincipal(db,req(next.access_token)))?.member_id,alice.id);
+  assert.equal(await refreshStudioToken(db,p),null);
+  assert.equal(await studioAudioPrincipal(db,req(next.access_token)),null);
+  p.set('refresh_token',next.refresh_token);assert.equal(await refreshStudioToken(db,p),null);
+ }finally{sql.close();}
+});
+test('account revocation prevents refresh and pending code redemption',async()=>{
+ const {db,sql,alice}=mailDatabase();
+ try{
+  const verifier='S'.repeat(43),c=await challenge(verifier);
+  const params=(code:string)=>new URLSearchParams({grant_type:'authorization_code',client_id:CLIENT,redirect_uri:REDIRECT,resource:RESOURCE,code,code_verifier:verifier});
+  const first=await redeemCode(db,params(await issueCode(db,alice.id,c)));assert.ok(first);
+  const pending=await issueCode(db,alice.id,c);
+  await revokeStudioOAuth(db,alice.id);
+  assert.equal(await refreshStudioToken(db,new URLSearchParams({grant_type:'refresh_token',client_id:CLIENT,refresh_token:first.refresh_token})),null);
+  assert.equal(await redeemCode(db,params(pending)),null);
  }finally{sql.close();}
 });
