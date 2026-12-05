@@ -6,7 +6,7 @@ export default function Consent(){
  async function change(method:'POST'|'DELETE'){
   setBusy(true);setMessage('');setToken('');setExpiry(0);
   try{
-   const r=await fetch('/api/studio/mcp-token',{method,credentials:'same-origin',cache:'no-store'});
+   const r=await fetch('/api/studio/mcp-token',{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:'{}'});
    const raw:unknown=await r.json();
    if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Réponse invalide');
    const out=raw as Record<string,unknown>;
