@@ -1,3 +1,4 @@
+import {readMaster,editMaster} from '@/lib/studio-mcp-master';
 import {editCollective} from '@/lib/studio-mcp-collective';
 import {editRouting} from '@/lib/studio-mcp-routing';
 import {PACK_INSERT_PRESETS} from '@/lib/studio-pack-controls';
@@ -115,6 +116,8 @@ const studioRoutingGet={name:'warlike_studio_get_routing',description:'Read save
 const studioRoutingSet={name:'warlike_studio_edit_routing',description:'Create an empty bus, change a track output, or add/update/remove an auxiliary send in a saved cloud project. Does not change audio clips. Requires mixer permission and current revision.',inputSchema:{type:'object',properties:{projectId:{type:'string'},expectedRevision:{type:'integer',minimum:1},action:{type:'string',enum:['create_bus','output','add_send','update_send','remove_send']},name:{type:'string'},trackId:{type:'string'},target:{type:'string'},sendId:{type:'string'},level:{type:'number',minimum:-60,maximum:12},pre:{type:'boolean'},enabled:{type:'boolean'}},required:['projectId','expectedRevision','action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false}};
 const studioCollectiveGet={name:'warlike_studio_get_collective_mix',description:'Read saved cloud project mix groups, VCA masters, track assignments and trim.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 const studioCollectiveSet={name:'warlike_studio_edit_collective_mix',description:'Create, edit or remove mix groups and VCA masters, assign a track to a VCA, or set track trim. Saved cloud only; does not coalesce automation or control live playback.',inputSchema:{type:'object',properties:{projectId:{type:'string'},expectedRevision:{type:'integer',minimum:1},action:{type:'string',enum:['create_group','update_group','remove_group','create_vca','update_vca','assign_vca','remove_vca','trim']},name:{type:'string'},groupId:{type:'string'},vcaId:{type:['string','null']},trackId:{type:'string'},members:{type:'array',items:{type:'string'},maxItems:64},attrs:{type:'object',properties:{volume:{type:'boolean'},mute:{type:'boolean'},solo:{type:'boolean'},automation:{type:'boolean'}},additionalProperties:false},active:{type:'boolean'},volume:{type:'number'},mute:{type:'boolean'}},required:['projectId','expectedRevision','action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false}};
+const studioMasterGet={name:'warlike_studio_get_master',description:'Read the saved master rack, active modules and output fader. Requires mix permission.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+const studioMasterSet={name:'warlike_studio_edit_master',description:'Set master bypass, master output fader, add a module in an empty main slot or adjust an existing module. Does not render audio.',inputSchema:{type:'object',properties:{projectId:{type:'string'},expectedRevision:{type:'integer',minimum:1},action:{type:'string',enum:['bypass','volume','add','parameters']},bypass:{type:'boolean'},volume:{type:'number',minimum:-48,maximum:0},moduleId:{type:'string'},slot:{type:'integer',minimum:0,maximum:11},parameters:{type:'object',additionalProperties:{type:['number','boolean']}}},required:['projectId','expectedRevision','action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false}};
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -124,10 +127,27 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog,studioRoutingGet,studioRoutingSet,studioCollectiveGet,studioCollectiveSet]:[])]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog,studioRoutingGet,studioRoutingSet,studioCollectiveGet,studioCollectiveSet,studioMasterGet,studioMasterSet]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if([studioMasterGet.name,studioMasterSet.name].includes(msg.params?.name)){
+  if(!await studioMixAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de mixage requise.'})});
+  const projectId=args.projectId,write=msg.params.name===studioMasterSet.name;
+  if(typeof projectId!=='string'||!uuidPattern.test(projectId)||(!write&&Object.keys(args).length!==1))return error(id,-32602,'Invalid master arguments');
+  const row=await db.prepare('SELECT project_json,revision FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(projectId,principal.member_id).first<{project_json:string;revision:number}>();
+  if(!row)return rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
+  const project=JSON.parse(row.project_json);
+  if(!write)return rpc(id,resultText({projectId,revision:row.revision,...readMaster(project)}));
+  const rev=args.expectedRevision;
+  if(!Number.isSafeInteger(rev)||rev<1||Object.keys(args).some(k=>!['projectId','expectedRevision','action','bypass','volume','moduleId','slot','parameters'].includes(k)))return error(id,-32602,'Invalid master parameters');
+  if(row.revision!==rev)return rpc(id,{isError:true,...resultText({error:'Conflit de version.',code:'CONFLICT',revision:row.revision})});
+  let changes;try{changes=editMaster(project,args)}catch(e){return rpc(id,{isError:true,...resultText({error:e instanceof Error?e.message:'Master invalide.'})});}
+  const raw=JSON.stringify(project),now=Date.now();if(raw.length>800000)return error(id,-32602,'Project too large');
+  const updated=await db.prepare('UPDATE studio_projects SET project_json=?,revision=revision+1,updated_at=? WHERE id=? AND owner_id=? AND revision=? AND deleted_at IS NULL').bind(raw,now,projectId,principal.member_id,rev).run();
+  if(!updated.meta.changes)return rpc(id,{isError:true,...resultText({error:'Conflit de version ou projet absent.',code:'CONFLICT'})});
+  return rpc(id,resultText({projectId,revision:rev+1,changes}));
+ }
  if([studioCollectiveGet.name,studioCollectiveSet.name].includes(msg.params?.name)){
   if(!await studioMixAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de mixage requise.'})});
   const projectId=args.projectId,write=msg.params.name===studioCollectiveSet.name;
