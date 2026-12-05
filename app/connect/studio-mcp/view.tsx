@@ -7,10 +7,12 @@ export default function Consent(){
   setBusy(true);setMessage('');setToken('');setExpiry(0);
   try{
    const r=await fetch('/api/studio/mcp-token',{method,credentials:'same-origin',cache:'no-store'});
-   const out=await r.json();
-   if(!r.ok)throw Error(out.error||'Autorisation impossible');
+   const raw:unknown=await r.json();
+   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Réponse invalide');
+   const out=raw as Record<string,unknown>;
+   if(!r.ok)throw Error(typeof out.error==='string'?out.error:'Autorisation impossible');
    if(method==='POST'){
-    if(typeof out.token!=='string'||!/^wls_[A-Za-z0-9_-]{43}$/.test(out.token)||!Number.isFinite(out.expiresAt))throw Error('Réponse invalide');
+    if(typeof out.token!=='string'||!/^wls_[A-Za-z0-9_-]{43}$/.test(out.token)||typeof out.expiresAt!=='number'||!Number.isFinite(out.expiresAt))throw Error('Réponse invalide');
     setToken(out.token);setExpiry(out.expiresAt);
    }else setMessage('Autorisations Studio MCP révoquées.');
   }catch(error){setMessage(error instanceof Error?error.message:'Échec');}finally{setBusy(false);}
