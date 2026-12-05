@@ -19,3 +19,21 @@ test('reject truncated and unsupported data',()=>{
  assert.throws(()=>analyzeWav(wav([1,2]).subarray(0,45)));
  const b=wav([1,2]);new DataView(b.buffer).setUint16(20,6,true);assert.throws(()=>analyzeWav(b));
 });
+
+test('FFT identifies a 1500 Hz tone and its band',()=>{
+ const samples=Array.from({length:8192},(_,i)=>Math.round(16000*Math.sin(2*Math.PI*1500*i/48000)));
+ const m=analyzeWav(wav(samples),true).spectrum!;
+ assert.equal(m.windows,2);assert.equal(m.dominantPeaks[0].frequencyHz,1500);
+ assert.ok(m.bands.find(b=>b.name==='mid')!.sharePercent!>99);
+});
+test('opposite-phase stereo does not cancel spectral energy',()=>{
+ const samples=Array.from({length:4096},(_,i)=>Math.round(12000*Math.sin(2*Math.PI*375*i/48000))).flatMap(x=>[x,-x]);
+ const m=analyzeWav(wav(samples,2),true).spectrum!;
+ assert.equal(m.dominantPeaks[0].frequencyHz,375);
+ assert.ok(m.bands.find(b=>b.name==='lowMid')!.sharePercent!>99);
+});
+test('silent FFT contains no invented peak',()=>{
+ const m=analyzeWav(wav(Array(4096).fill(0)),true).spectrum!;
+ assert.deepEqual(m.dominantPeaks,[]);assert.ok(m.bands.every(b=>b.powerDbfs===null));
+ assert.equal(analyzeWav(wav([0,0])).spectrum,undefined);
+});
