@@ -1,5 +1,7 @@
+import {PACK_INSERT_CONTROLS,PACK_INSERT_PRESETS} from './studio-pack-controls.ts';
 // Initial, explicitly supported subset of Studio's native EFFECTS registry.
 export const INSERT_CONTROLS:Record<string,Record<string,readonly [number,number,number]>>={
+ ...PACK_INSERT_CONTROLS,
  color:{drive:[0,1,.12],mix:[0,1,1],output:[-18,6,0],tone:[1500,20000,20000]},
  sculpt:{highpass:[20,1000,20],cutoff:[300,20000,18000],resonance:[.5,12,.5]},
  echo:{mix:[0,.65,0],feedback:[.05,.75,.3],division:[.25,2,.75],tone:[1000,20000,20000]},
@@ -19,4 +21,8 @@ export function patchInsert(track:any,id:string,params:unknown){
   patch[key]=value;
  }
  Object.assign(state,patch);return patch;
+}
+
+export function applyInsertPreset(track:any,id:string,name:string){
+ const type=id.split('__')[0];const presets=Object.hasOwn(PACK_INSERT_PRESETS,type)?PACK_INSERT_PRESETS[type]:[];const preset=presets.find(p=>p.name===name);if(!preset)throw Error('Preset natif introuvable.');return patchInsert(track,id,preset.values);
 }
