@@ -27,7 +27,7 @@ export async function DELETE(request:Request){
  try{
   if(request.headers.get('origin')!==new URL(request.url).origin)return reply({error:'Origine refusée'},403);
   const user=await identity();if(!user)return reply({error:'Connexion requise'},401);
-  const db=database();await db.prepare(schema).run();
+  const db=database();await oauthSchema(db);
   await revokeStudioOAuth(db,user.id);
   return reply({revoked:true});
  }catch(e){return errorResponse(e);}
