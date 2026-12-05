@@ -1,3 +1,4 @@
+import {editRouting} from '@/lib/studio-mcp-routing';
 import {PACK_INSERT_PRESETS} from '@/lib/studio-pack-controls';
 import {INSERT_CONTROLS,patchInsert,applyInsertPreset,editInsertLayout} from '@/lib/studio-insert-controls';
 import {env} from 'cloudflare:workers';
@@ -109,6 +110,8 @@ const studioInsertSet={name:'warlike_studio_set_insert',description:'Adjust a su
 const studioPresetSet={name:'warlike_studio_apply_insert_preset',description:'Apply a supported native factory preset to an existing cloud track insert; preserve its bypass state.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string'},insertId:{type:'string'},expectedRevision:{type:'integer',minimum:1},presetName:{type:'string',minLength:1,maxLength:100}},required:['projectId','trackId','insertId','expectedRevision','presetName'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
 const studioLayoutSet={name:'warlike_studio_edit_insert_layout',description:'Add an effect to an empty slot, remove an existing effect, or swap two slots in a saved cloud track. Slots are zero-based 0 through 11. Requires mixer permission and current revision.',inputSchema:{type:'object',properties:{projectId:{type:'string'},trackId:{type:'string'},expectedRevision:{type:'integer',minimum:1},action:{type:'string',enum:['add','remove','move']},slot:{type:'integer',minimum:0,maximum:11},targetSlot:{type:'integer',minimum:0,maximum:11},effectType:{type:'string'}},required:['projectId','trackId','expectedRevision','action','slot'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false}};
 const studioEffectCatalog={name:'warlike_studio_effect_catalog',description:'List supported native effect types for adding to empty track slots.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+const studioRoutingGet={name:'warlike_studio_get_routing',description:'Read saved cloud project track outputs, bus tracks and auxiliary sends.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
+const studioRoutingSet={name:'warlike_studio_edit_routing',description:'Create an empty bus, change a track output, or add/update/remove an auxiliary send in a saved cloud project. Does not change audio clips. Requires mixer permission and current revision.',inputSchema:{type:'object',properties:{projectId:{type:'string'},expectedRevision:{type:'integer',minimum:1},action:{type:'string',enum:['create_bus','output','add_send','update_send','remove_send']},name:{type:'string'},trackId:{type:'string'},target:{type:'string'},sendId:{type:'string'},level:{type:'number',minimum:-60,maximum:12},pre:{type:'boolean'},enabled:{type:'boolean'}},required:['projectId','expectedRevision','action'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false}};
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -118,10 +121,28 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog]:[])]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog,studioRoutingGet,studioRoutingSet]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
+ if([studioRoutingGet.name,studioRoutingSet.name].includes(msg.params?.name)){
+  if(!await studioMixAllowed(db,request,principal.member_id))return rpc(id,{isError:true,...resultText({error:'Permission de mixage requise.'})});
+  const projectId=args.projectId,write=msg.params.name===studioRoutingSet.name;
+  if(typeof projectId!=='string'||!uuidPattern.test(projectId)||(!write&&Object.keys(args).length!==1))return error(id,-32602,'Invalid routing arguments');
+  const row=await db.prepare('SELECT project_json,revision FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(projectId,principal.member_id).first<{project_json:string;revision:number}>();
+  if(!row)return rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
+  const project=JSON.parse(row.project_json);
+  if(!Array.isArray(project.tracks)||project.tracks.length>64)return error(id,-32602,'Invalid project');
+  if(!write)return rpc(id,resultText({projectId,revision:row.revision,tracks:project.tracks.map((t:any)=>({id:t.id,name:t.name,type:t.type,output:t.output||'master',sends:t.sends||[]})),groups:project.groups||[]}));
+  const rev=args.expectedRevision;
+  if(!Number.isSafeInteger(rev)||rev<1||Object.keys(args).some(k=>!['projectId','expectedRevision','action','name','trackId','target','sendId','level','pre','enabled'].includes(k)))return error(id,-32602,'Invalid routing parameters');
+  if(row.revision!==rev)return rpc(id,{isError:true,...resultText({error:'Conflit de version.',code:'CONFLICT',revision:row.revision})});
+  let changes;try{changes=editRouting(project,args)}catch(e){return rpc(id,{isError:true,...resultText({error:e instanceof Error?e.message:'Routage invalide.'})});}
+  const raw=JSON.stringify(project),now=Date.now();if(raw.length>800000)return error(id,-32602,'Project too large');
+  const updated=await db.prepare('UPDATE studio_projects SET project_json=?,revision=revision+1,updated_at=? WHERE id=? AND owner_id=? AND revision=? AND deleted_at IS NULL').bind(raw,now,projectId,principal.member_id,rev).run();
+  if(!updated.meta.changes)return rpc(id,{isError:true,...resultText({error:'Conflit de version ou projet absent.',code:'CONFLICT'})});
+  return rpc(id,resultText({projectId,revision:rev+1,changes}));
+ }
  if(msg.params?.name===studioEffectCatalog.name){
   if(!await studioMixAllowed(db,request,principal.member_id)||Object.keys(args).length)return error(id,-32602,'Permission or arguments invalid');
   return rpc(id,resultText({effects:Object.keys(INSERT_CONTROLS)}));
