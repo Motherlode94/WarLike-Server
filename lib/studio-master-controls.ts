@@ -65,3 +65,21 @@ export function applyMasterPresetSafe(project:any,name:unknown){
  project.mastering=next;
  return {preset:selected.name,inserts:next.inserts,bypass:next.bypass};
 }
+
+export function setMasterMode(project:any,mode:unknown,presetName?:unknown){
+ if(mode!=='REC'&&mode!=='MASTER')throw Error('Mode inconnu.');
+ if(mode==='REC'&&presetName!==undefined)throw Error('REC ne change pas la chaîne.');
+ const draft={mastering:structuredClone(rack(project))};
+ if(presetName!==undefined)applyMasterPresetSafe(draft,presetName);
+ if(mode==='MASTER'){
+  const state=draft.mastering;
+  const ids=Array.isArray(state.inserts)?state.inserts.filter(Boolean):Object.keys(state).filter(k=>state[k]?.enabled===true);
+  const active=ids.some((id:string)=>id.startsWith('split__')?
+   state.splits?.[id]?.enabled!==false&&state.splits?.[id]?.branches?.some((b:any)=>!b.mute&&b.inserts?.some((child:string)=>child&&state[child]?.enabled===true)):
+   state[id]?.enabled===true);
+  if(!active)throw Error('Aucun module actif : préparer le rack avant MASTER.');
+ }
+ patchMaster(draft,{action:'bypass',bypass:mode==='REC'});
+ project.mastering=draft.mastering;
+ return {mode,bypass:project.mastering.bypass,inserts:project.mastering.inserts??null};
+}
