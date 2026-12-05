@@ -1,0 +1,25 @@
+'use client';
+import {useState,useEffect} from 'react';
+export default function Consent(){
+ const [token,setToken]=useState(''),[expiry,setExpiry]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ useEffect(()=>{if(!expiry)return;const timer=setTimeout(()=>{setToken('');setExpiry(0);setMessage('Autorisation expirée.');},Math.max(0,expiry-Date.now()));return()=>clearTimeout(timer);},[expiry]);
+ async function change(method:'POST'|'DELETE'){
+  setBusy(true);setMessage('');setToken('');setExpiry(0);
+  try{
+   const r=await fetch('/api/studio/mcp-token',{method,credentials:'same-origin',cache:'no-store'});
+   const raw:unknown=await r.json();
+   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Réponse invalide');
+   const out=raw as Record<string,unknown>;
+   if(!r.ok)throw Error(typeof out.error==='string'?out.error:'Autorisation impossible');
+   if(method==='POST'){
+    if(typeof out.token!=='string'||!/^wls_[A-Za-z0-9_-]{43}$/.test(out.token)||typeof out.expiresAt!=='number'||!Number.isFinite(out.expiresAt))throw Error('Réponse invalide');
+    setToken(out.token);setExpiry(out.expiresAt);
+   }else setMessage('Autorisations Studio MCP révoquées.');
+  }catch(error){setMessage(error instanceof Error?error.message:'Échec');}finally{setBusy(false);}
+ }
+ return <div><p>Permission : lecture seule · durée : une heure.</p>
+ <button disabled={busy} onClick={()=>change('POST')}>Autoriser et générer un jeton</button>{' '}
+ <button disabled={busy} onClick={()=>change('DELETE')}>Révoquer les accès</button>
+ {token&&<section><p>Utilise ce jeton uniquement dans le gestionnaire sécurisé des identifiants de ton client MCP compatible Bearer. Ne le colle pas dans une conversation ni dans un dépôt.</p><label>Jeton temporaire <input type="password" readOnly value={token} autoComplete="off"/></label>{' '}<button onClick={async()=>{try{await navigator.clipboard.writeText(token);setMessage('Jeton copié.');}catch{setMessage('Copie impossible.');}}}>Copier</button><p>Expiration : {new Date(expiry).toLocaleTimeString()}</p></section>}
+ <p role="status">{message}</p></div>;
+}
