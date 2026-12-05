@@ -1,5 +1,6 @@
+import {measureAssetLoudness} from './studio-asset-loudness.ts';
 // Bounded PCM WAV analysis. Sample peak, not true peak; RMS, not LUFS.
-export function analyzeWav(bytes:Uint8Array,includeSpectrum=false){
+export function analyzeWav(bytes:Uint8Array,includeSpectrum=false,includeLoudness=false){
  if(bytes.byteLength<44||bytes.byteLength>12*1024*1024)throw Error('Taille WAV invalide.');
  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  const tag=(i:number)=>String.fromCharCode(...bytes.subarray(i,i+4));
@@ -33,7 +34,7 @@ export function analyzeWav(bytes:Uint8Array,includeSpectrum=false){
  }
  const db=(x:number)=>x>0?20*Math.log10(x):null;
  const rms=Math.sqrt(sum/count);
- return {...(includeSpectrum?{spectrum:measureSpectrum(frames,channels,rate,(frame,channel)=>read(data+frame*align+channel*bits/8))}:{}),sampleRate:rate,channels,bits,encoding:encoding===3?'float':'pcm',frames,durationSeconds:frames/rate,samplePeakDbfs:db(peak),rmsDbfs:db(rms),crestFactorDb:rms>0?20*Math.log10(peak/rms):null,clippedSamples:clipped,clippedSampleFraction:clipped/count,perChannel:perChannel.map(c=>({samplePeakDbfs:db(c.peak),rmsDbfs:db(Math.sqrt(c.sum/frames)),clippedSamples:c.clipped}))};
+ return {...(includeLoudness?{loudness:measureAssetLoudness(frames,channels,rate,(frame,channel)=>read(data+frame*align+channel*bits/8))}:{}),...(includeSpectrum?{spectrum:measureSpectrum(frames,channels,rate,(frame,channel)=>read(data+frame*align+channel*bits/8))}:{}),sampleRate:rate,channels,bits,encoding:encoding===3?'float':'pcm',frames,durationSeconds:frames/rate,samplePeakDbfs:db(peak),rmsDbfs:db(rms),crestFactorDb:rms>0?20*Math.log10(peak/rms):null,clippedSamples:clipped,clippedSampleFraction:clipped/count,perChannel:perChannel.map(c=>({samplePeakDbfs:db(c.peak),rmsDbfs:db(Math.sqrt(c.sum/frames)),clippedSamples:c.clipped}))};
 }
 
 /** Bounded Hann-window FFT, averaging channel power (not mono summation). */
