@@ -1,3 +1,4 @@
+import {studioAudioPrincipal} from '@/lib/studio-audio-access';
 import {searchLibrary,matchLibraryTitles,type LibraryProject} from '@/lib/studio-library';
 import {readMaster,patchMaster,MASTER_PRESETS,applyMasterPresetSafe,getStudioMode,setStudioMode} from '@/lib/studio-master-controls';
 import {readRouting,patchRouting} from '@/lib/studio-routing-controls';
@@ -122,6 +123,7 @@ const studioLibrarySearch={name:'warlike_studio_search_library',description:'Sea
 const studioLibraryMatch={name:'warlike_studio_match_titles',description:'Check up to 50 exact project titles in the private cloud library; report found, missing or ambiguous without creating projects.',inputSchema:{type:'object',properties:{titles:{type:'array',minItems:1,maxItems:50,items:{type:'string',minLength:1,maxLength:60}}},required:['titles'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 const studioModeGet={name:'warlike_studio_get_mode',description:'Read the saved REC or MASTER mode derived from master bypass. Does not report live recording state.',inputSchema:{type:'object',properties:{projectId:{type:'string'}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 const studioModeSet={name:'warlike_studio_set_mode',description:'Set REC (master bypassed) or MASTER (master active) on a saved cloud project. Preserves all rack parameters; does not start recording or change live playback.',inputSchema:{type:'object',properties:{projectId:{type:'string'},expectedRevision:{type:'integer',minimum:1},mode:{type:'string',enum:['REC','MASTER']}},required:['projectId','expectedRevision','mode'],additionalProperties:false},annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}};
+const studioAssetList={name:'warlike_studio_list_audio_assets',description:'List private audio asset metadata for an owned project. Requires explicit audio access; download URLs require the same bearer token in the Authorization header. No public links.',inputSchema:{type:'object',properties:{projectId:{type:'string'},offset:{type:'integer',minimum:0,maximum:100000},limit:{type:'integer',minimum:1,maximum:50}},required:['projectId'],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false}};
 async function studioMcpRead(request:Request,db:D1Database){
  const principal=await studioMcpPrincipal(db,request);
  if(!principal)return new Response(JSON.stringify({error:'Not authorized'}),{status:401,headers:{'Content-Type':'application/json','Cache-Control':'no-store','WWW-Authenticate':'Bearer resource_metadata="https://warlike-server.pages.dev/.well-known/oauth-protected-resource/api/mcp", scope="studio:projects:read"'}});
@@ -131,7 +133,7 @@ async function studioMcpRead(request:Request,db:D1Database){
  if(msg.method==='initialize')return rpc(id,{protocolVersion:'2025-06-18',capabilities:{tools:{listChanged:false}},serverInfo:{name:'WarLike Studio MCP',version:'0.1.0'}});
  if(msg.method==='notifications/initialized')return new Response(null,{status:204});
  if(msg.method==='ping')return rpc(id,{});
- if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,studioLibrarySearch,studioLibraryMatch,...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog,studioRoutingGet,studioRoutingSet,studioMasterGet,studioMasterSet,studioMasterCatalog,studioMasterPreset,studioModeGet,studioModeSet]:[])]});
+ if(msg.method==='tools/list')return rpc(id,{tools:[studioListTool,studioGetTool,studioLibrarySearch,studioLibraryMatch,...(await studioAudioPrincipal(db,request)?[studioAssetList]:[]),...(await studioCreateAllowed(db,request,principal.member_id)?[studioCreateTool]:[]),...(await studioRenameAllowed(db,request,principal.member_id)?[studioRenameTool]:[]),...(await studioMixAllowed(db,request,principal.member_id)?[studioMixerGet,studioMixerSet,studioInsertGet,studioInsertSet,studioPresetSet,studioLayoutSet,studioEffectCatalog,studioRoutingGet,studioRoutingSet,studioMasterGet,studioMasterSet,studioMasterCatalog,studioMasterPreset,studioModeGet,studioModeSet]:[])]});
  if(msg.method!=='tools/call')return error(id,-32601,'Method not found');
  const args=msg.params?.arguments??{};
  if(!args||typeof args!=='object'||Array.isArray(args))return error(id,-32602,'Invalid arguments');
@@ -270,6 +272,17 @@ async function studioMcpRead(request:Request,db:D1Database){
   if(Object.keys(args).some(k=>!(search?['query','limit','offset']:['titles']).includes(k)))return error(id,-32602,'Invalid library arguments');
   const rows=await db.prepare('SELECT id,name,revision,created_at,updated_at FROM studio_projects WHERE owner_id=? AND deleted_at IS NULL ORDER BY updated_at DESC,id ASC LIMIT 200').bind(principal.member_id).all<LibraryProject>();
   try{return rpc(id,resultText(search?searchLibrary(rows.results||[],args.query,args.limit,args.offset):{titles:matchLibraryTitles(rows.results||[],args.titles)}))}catch(e){return error(id,-32602,e instanceof Error?e.message:'Invalid library arguments');}
+ }
+ if(msg.params?.name===studioAssetList.name){
+  const audio=await studioAudioPrincipal(db,request);
+  if(!audio||audio.member_id!==principal.member_id)return rpc(id,{isError:true,...resultText({error:'Permission audio requise.'})});
+  const projectId=args.projectId,limit=args.limit??25,offset=args.offset??0;
+  if(Object.keys(args).some(k=>!['projectId','limit','offset'].includes(k))||typeof projectId!=='string'||!uuidPattern.test(projectId)||!Number.isInteger(limit)||limit<1||limit>50||!Number.isInteger(offset)||offset<0||offset>100000)return error(id,-32602,'Invalid audio list arguments');
+  const project=await db.prepare('SELECT id FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(projectId,principal.member_id).first();
+  if(!project)return rpc(id,{isError:true,...resultText({error:'Projet introuvable.'})});
+  const rows=await db.prepare('SELECT a.id,a.filename,a.mime_type,a.byte_length,a.created_at FROM studio_project_assets a JOIN studio_projects p ON p.id=a.project_id AND p.owner_id=a.owner_id WHERE a.project_id=? AND a.owner_id=? AND p.deleted_at IS NULL ORDER BY a.created_at DESC,a.id ASC LIMIT ? OFFSET ?').bind(projectId,principal.member_id,limit+1,offset).all<{id:string;filename:string;mime_type:string;byte_length:number;created_at:number}>();
+  const result=rows.results||[];
+  return rpc(id,resultText({projectId,assets:result.slice(0,limit).map(a=>({...a,downloadUrl:'https://warlike-server.pages.dev/api/studio/mcp-audio/'+encodeURIComponent(projectId)+'/'+encodeURIComponent(a.id)})),nextOffset:result.length>limit?offset+limit:null,authorization:'Bearer header required'}));
  }
  if(msg.params?.name===studioGetTool.name){
   if(Object.keys(args).length!==1||typeof args.projectId!=='string'||!uuidPattern.test(args.projectId))return error(id,-32602,'Invalid projectId');
