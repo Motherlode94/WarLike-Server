@@ -9,5 +9,6 @@ export default defineConfig({plugins:[vinext(),cloudflare({viteEnvironment:{name
  vars:{WARLIKE_AUTH_ENABLED:'true'},
  r2_buckets:[{binding:'BUCKET',bucket_name:'warlike-server-storage'}],
  d1_databases:[{binding:'DB',database_name:'warlike-server',database_id:'b8337ecf-b94e-421e-9c31-08a9a08ec868'}],
+ services:[{binding:'GAME_DESIGN',service:'warlike-game-design',entrypoint:'GameDesignGateway'}],
  assets:{binding:'ASSETS'},
 }})]});
