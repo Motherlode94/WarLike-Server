@@ -20,7 +20,10 @@ for(const [id,name,role] of [['WL-TEST-OWNER','Runtime Owner','owner'],['WL-TEST
  seed+=`INSERT INTO warlike_credentials(member_id,login,salt,verifier,iterations,version,must_change,updated_at) VALUES(${quote(id)},${quote(id.toLowerCase())},${quote(salt.toString('base64'))},${quote(verifier)},16384,1,0,1);\n`;
 }
 const seedFile=join(state,'seed.sql');await writeFile(seedFile,seed,{mode:0o600});
-const wrangler=join(root,'node_modules/wrangler/bin/wrangler.js'),config=join(root,'dist/server/wrangler.json');
+const wrangler=join(root,'node_modules/wrangler/bin/wrangler.js'),productionConfig=join(root,'dist/server/wrangler.json');
+// Never bind a CI test to the real private design Worker. Unit tests cover the
+// authenticated gateway with a fake binding; this suite is for Academy/Business.
+const config=join(root,'dist/server/wrangler.suite.local.json');const isolatedConfig=JSON.parse(await readFile(productionConfig,'utf8'));isolatedConfig.services=(isolatedConfig.services||[]).filter(s=>s.binding!=='GAME_DESIGN');await writeFile(config,JSON.stringify(isolatedConfig));
 execFileSync(process.execPath,[wrangler,'d1','execute','DB','--local','--persist-to',state,'--config',config,'--file',seedFile],{stdio:'pipe'});
 const runtime=spawn(process.execPath,[wrangler,'dev','--local','--config',config,'--persist-to',state,'--local-protocol','https','--upstream-protocol','https','--ip','127.0.0.1','--port','8787','--inspector-port','0','--var','WARLIKE_OWNER_EMAIL:wl-test-owner@example.test','--var','WARLIKE_BRIDGE_KEY:'+randomBytes(32).toString('base64url'),'--log-level','error'],{stdio:['ignore','pipe','pipe']});
 let logs='';runtime.stdout.on('data',x=>{logs+=x});runtime.stderr.on('data',x=>{logs+=x});
@@ -121,5 +124,5 @@ try{
  await browser?.close();await api.dispose();runtime.kill('SIGTERM');await new Promise(r=>{if(runtime.exitCode!==null)return r();runtime.once('exit',r);setTimeout(r,5000).unref()});
  // Never publish request URLs or credentials in artifacts; runtime logs only surfaced on failure after redaction.
  if(!checks.includes('No browser page errors'))console.error(logs.replaceAll(password,'[redacted]').replace(/(challenge|state|warlike_app_code)=[^\s&]+/g,'$1=[redacted]'));
- await rm(state,{recursive:true,force:true});
+ await rm(state,{recursive:true,force:true});await rm(config,{force:true});
 }
