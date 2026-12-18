@@ -151,3 +151,7 @@ Pour l'application complète, utiliser une cible Cloudflare Workers compatible V
 Les réponses des routes `/api/:path*` et `/admin/:path*` reçoivent désormais `Cache-Control: private, no-store, max-age=0` et `X-Robots-Tag: noindex, nofollow`, en complément des en-têtes globaux (anti-iframe, anti-sniffing, HSTS, Permissions-Policy et Referrer-Policy). Ce durcissement réduit les risques de mise en cache partagée ou d'indexation de données sensibles.
 
 La route `/api/health` reste volontairement publique, limitée à un statut de disponibilité et non aux détails de secrets, tables ou bindings. Le contrôle automatisé `response-security.yml` vérifie ces invariants. Cela **ne remplace pas** les audits d'authentification, de permissions, de D1/R2 ou les tests HTTP de production.
+
+## Règles du dépôt
+
+Les règles à suivre pour modifier ce dépôt sont dans [AGENTS.md](AGENTS.md).
