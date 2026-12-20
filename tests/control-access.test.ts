@@ -169,3 +169,11 @@ test('HTTP: only the owner manages Control access, on Server origin, never for t
   assert.deepEqual(list.access.find(a=>a.member_id===q.bob.id)?.projects,[GH]);
  }finally{q.sql.close()}
 });
+test('a Control bearer opens neither the MCP relay nor the general browser API',async()=>{
+ const q=fixture();const status=(p:Promise<Response>)=>p.then(r=>r.status,(e:{status?:number})=>e.status);try{
+  await grant(q,q.alice,'approver',['*']);const t=await token(q,q.alice);
+  assert.equal(await status(call(q,'/api/mcp',{method:'POST',bearer:t,body:{jsonrpc:'2.0',id:1,method:'tools/list'},headers:fromConsole})),401);
+  assert.equal(await status(call(q,'/api/admin',{bearer:t,headers:fromConsole})),401);
+  assert.equal(await status(call(q,'/api/academy/me',{bearer:t,headers:fromConsole})),403);
+ }finally{q.sql.close()}
+});
