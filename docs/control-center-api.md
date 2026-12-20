@@ -48,3 +48,25 @@ Révocation automatique : changement de mot de passe ou réinitialisation, suspe
 ## Mise en production (non faite)
 
 La migration additive `drizzle/0016_control_access.sql` crée seulement des tables `control_*`. Elle **n'a pas été appliquée** sur D1 distant. Le workflow `deploy-cloudflare-runtime.yml` l'applique après le relevé du point de récupération Time Travel et vérifie le schéma avant de publier : **fusionner dans `main` déclenche ce workflow, donc la migration et le déploiement**. Ne fusionner qu'avec l'autorisation explicite du propriétaire (WL-PR-006, WL-CI-001).
+
+## Connecteurs (CC.02)
+
+Registre extensible : `lib/control-connectors.ts`. Chaque connecteur déclare ses noms de secrets serveur, une requête de vérification réelle et l'interprétation de la réponse.
+
+| Connecteur | Secret serveur | Preuve |
+| --- | --- | --- |
+| GitHub | `WARLIKE_GITHUB_READ_TOKEN` | `GET api.github.com/user` |
+| Linear | `WARLIKE_LINEAR_API_KEY` | GraphQL `{ viewer { id } }` |
+| Slack | `WARLIKE_SLACK_BOT_TOKEN` | `auth.test` |
+| Cloudflare | `WARLIKE_CLOUDFLARE_API_TOKEN` | `user/tokens/verify` (jeton utilisateur ; un jeton de compte nécessitera `accounts/{id}/tokens/verify`) |
+| OpenAI | `WARLIKE_OPENAI_API_KEY` | `GET /v1/models` (sans coût) |
+| Anthropic | `WARLIKE_ANTHROPIC_API_KEY` | `GET /v1/models` (sans coût) |
+| Meshy | `WARLIKE_MESHY_API_KEY` | `GET /openapi/v2/balance` (gratuit) |
+
+États : `not_configured` (aucun secret), `unverified` (jamais vérifié, secret changé, ou preuve de plus d'une heure), `operational` (preuve réelle récente avec le secret actuel), `degraded` (403, 429, 402, réponse inattendue, redirection), `unavailable` (réseau, délai, 5xx), `revoked` (secret refusé).
+
+- `GET /api/control/connectors` (viewer) ; `POST /api/control/connectors/:id/verify` `{}` (operator).
+- Délai de 8 s par tentative, au plus 2 nouvelles tentatives (réseau, 429, 502-504), `Retry-After` plafonné à 2 s, redirections jamais suivies, réponse lue sur 256 Kio maximum.
+- Limites : 20 vérifications / 10 min par utilisateur, 6 / 10 min par connecteur.
+- Aucun secret en base, en réponse ou dans le journal : `control_connector_checks` garde une empreinte de 16 caractères pour savoir si la preuve concerne le secret actuel. Les secrets se définissent uniquement dans les secrets de déploiement (jamais depuis le navigateur ; `connectors.configure` reste une action sensible non exposée).
+- Migration additive `0017_control_connectors.sql`, non appliquée en production. Les requêtes de vérification ont été testées avec des réponses simulées : aucun appel réel aux fournisseurs depuis l'environnement de développement.
