@@ -40,3 +40,4 @@ Les pages applicatives et les API du Server refusent les visiteurs non connecté
 - Journal `control_audit` sans secret. Détails : [docs/control-center-api.md](docs/control-center-api.md).
 - Limite : la migration 0016 n'est pas appliquée en production ; aucune action sensible n'est encore exécutée.
 - CC.02 : registre des connecteurs à secrets serveur uniquement, états explicites, vérifications réelles bornées (délai, nouvelles tentatives, débit) et journal sans secret.
+- CC.03 : GitHub en lecture seule (GET uniquement, budget de requêtes, pagination bornée), vérifications HTTP de déploiements faites par Server, résultats filtrés par portée de projet ; aucune écriture vers GitHub, Linear ou Cloudflare.
