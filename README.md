@@ -33,6 +33,10 @@ Le contrat commun ajoute des associations PKCE à usage unique, des sessions sé
 
 Voir [le contrat HTTP et la mise en production](docs/suite-app-api.md) et [le client navigateur de référence](examples/suite-client.mjs). Les interfaces Academy et Business restent à raccorder dans leurs propres dépôts. Les cours publiés, notes officielles, factures légales et paiements ne sont pas implémentés par ce stockage de brouillons.
 
+## Control Center (CC.01)
+
+Le Control Center s'associe à Server par PKCE (`/connect/control`) et obtient un bearer dédié, en mémoire. Rôles `viewer` / `operator` / `approver`, portée par projet, refus par défaut et approbations nominatives à usage unique pour les actions sensibles. Contrat : [docs/control-center-api.md](docs/control-center-api.md). Migration additive `0016_control_access.sql` **non appliquée en production**.
+
 ## Communauté
 
 Les membres autorisés publient leurs jeux, morceaux et illustrations. Les contenus restent privés selon le partage du Site. Les œuvres peuvent recevoir une image ou un fichier audio détecté par signature (PNG, JPEG, GIF, WebP, MP3, WAV, OGG), avec une limite de 12 Mo. SVG et HTML ne sont pas acceptés. Les textes sont rendus par React, les liens sont HTTPS, les droits de modification sont vérifiés côté serveur et la modération est journalisée. Le fil présente les 50 dernières publications ; les commentaires affichent les 100 premiers messages visibles d’une publication.
