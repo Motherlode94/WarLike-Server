@@ -41,3 +41,9 @@ Les pages applicatives et les API du Server refusent les visiteurs non connecté
 - Limite : la migration 0016 n'est pas appliquée en production ; aucune action sensible n'est encore exécutée.
 - CC.02 : registre des connecteurs à secrets serveur uniquement, états explicites, vérifications réelles bornées (délai, nouvelles tentatives, débit) et journal sans secret.
 - CC.03 : GitHub en lecture seule (GET uniquement, budget de requêtes, pagination bornée), vérifications HTTP de déploiements faites par Server, résultats filtrés par portée de projet ; aucune écriture vers GitHub, Linear ou Cloudflare.
+
+## Synchronisation du PC WarLike (PC.SYNC.01)
+
+- Bearer PKCE dédié au PC WarLike, CORS limité à `https://warlike-desktop.pages.dev`, cookie Server jamais accepté par l'API.
+- Isolation par compte (`member_id` dans chaque requête SQL et chaque clé R2), révisions optimistes, quota de 500 Mo, 50 Mo par fichier, préférences sur liste fermée.
+- Contenus servis en `application/octet-stream` avec `Content-Disposition: attachment` : un fichier synchronisé n'est jamais exécuté comme page de Server.

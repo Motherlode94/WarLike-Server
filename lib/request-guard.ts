@@ -1,5 +1,6 @@
 import {isAppEndpoint,applicationHttp} from './app-http.ts';
 import {isControlEndpoint,controlHttp} from './control-routes.ts';
+import {isDesktopEndpoint,desktopHttp} from './desktop-http.ts';
 import {isGameDesignPath,gameDesignHttp,type GameDesignEnvironment} from './game-design-http.ts';
 import {assertUnambiguousPath,limitApiRequest,requestRateScope} from './request-security.ts';
 import {authorizeApplication,authorizePrincipal,protectedPage} from './application-access.ts';
@@ -22,6 +23,8 @@ export async function guardRequest(request: Request, env: GameDesignEnvironment 
   if(isAppEndpoint(url.pathname))return applicationHttp(request,env);
   // Control Center: own PKCE bearer, exact-origin CORS, permissions resolved in D1.
   if(isControlEndpoint(url.pathname))return controlHttp(request,env);
+  // WarLike DeskTop sync: own PKCE bearer, exact-origin CORS, R2 files, quotas and revisions.
+  if(isDesktopEndpoint(url.pathname))return desktopHttp(request,env);
   // Public OAuth metadata and bounded token exchange for the Studio resource only.
   if(url.origin==='https://warlike-server.pages.dev'){
     const {ISSUER,RESOURCE,SCOPE,SCOPES,redeemCode,refreshStudioToken}=await import('./studio-oauth.ts');
