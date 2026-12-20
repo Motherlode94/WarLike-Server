@@ -22,6 +22,9 @@ export const controlActions={
  'connectors.verify':{min:'operator',projectScoped:false,sensitive:false,label:'Vérifier une connexion'},
  'github.read':{min:'viewer',projectScoped:true,sensitive:false,label:'Lire GitHub'},
  'github.sync':{min:'operator',projectScoped:true,sensitive:false,label:'Synchroniser GitHub (lecture)'},
+ // CC.03 — global read-only refreshes (inventory, Linear references) and real HTTP checks.
+ 'inventory.sync':{min:'operator',projectScoped:false,sensitive:false,label:'Actualiser l’inventaire global (lecture)'},
+ 'deployments.check':{min:'operator',projectScoped:false,sensitive:false,label:'Tester un déploiement (HTTP)'},
  'approvals.decide':{min:'approver',projectScoped:true,sensitive:false,label:'Décider une approbation'},
  'audit.read':{min:'approver',projectScoped:false,sensitive:false,label:'Lire le journal'},
  // Destructive or costly operations: none is executed by CC.01, but the gate is in place.
