@@ -31,3 +31,11 @@ Lecture, favoris, archivage et corbeille sont propres à chaque membre. Déplace
 Les brouillons sont enregistrés automatiquement après une pause de saisie. Chaque sauvegarde exige la révision attendue : une autre fenêtre ne peut pas écraser silencieusement un texte plus récent. Un brouillon envoyé ou supprimé conserve un marqueur de suppression afin de refuser les sauvegardes tardives.
 
 Les pages applicatives et les API du Server refusent les visiteurs non connectés et les comptes non validés, refusés ou suspendus. L’accueil et le formulaire d’inscription permettent de consulter ou déposer sa demande ; les espaces de gestion exigent le rôle approprié. Le partage natif Sites reste une première barrière distincte. Les redirections d’accès et réponses privées interdisent le cache. Les liens publics Studio/Engine restent hors de cette protection.
+
+## Control Center (CC.01)
+
+- Accès refusé par défaut ; rôles `viewer`, `operator`, `approver` attribués uniquement par le propriétaire, jamais à soi-même (contrôle applicatif et contrainte `CHECK`).
+- Bearer PKCE dédié, haché en base, révoqué par tout changement d'identifiants, de suspension, d'adhésion Hub ou de droits Control. Un bearer Academy/Business n'est pas accepté, et inversement.
+- Actions sensibles : approbation nominative d'une autre personne, limitée dans le temps, à usage unique, liée à l'action, au projet et à l'empreinte des paramètres.
+- Journal `control_audit` sans secret. Détails : [docs/control-center-api.md](docs/control-center-api.md).
+- Limite : la migration 0016 n'est pas appliquée en production ; aucune action sensible n'est encore exécutée.
