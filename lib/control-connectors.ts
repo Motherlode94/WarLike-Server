@@ -71,6 +71,8 @@ function secretOf(def:ConnectorDefinition,env:Record<string,unknown>):string|nul
  for(const name of def.secretEnv){const v=env[name];if(typeof v==='string'&&v.trim().length>=8)return v.trim()}
  return null;
 }
+/** Server-side only: the configured secret of a connector, for server adapters. */
+export function connectorSecret(id:string,env:Record<string,unknown>):string|null{const def=connectorById(id);return def?secretOf(def,env):null}
 const fingerprint=async(secret:string)=>(await sha256('warlike-control-connector:'+secret)).slice(0,16);
 type CheckRow={connector_id:string;state:CheckedState;secret_fingerprint:string;http_status:number|null;latency_ms:number|null;detail:string;attempts:number;consecutive_failures:number;checked_at:number;checked_by:string};
 

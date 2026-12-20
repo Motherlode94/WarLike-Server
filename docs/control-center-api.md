@@ -70,3 +70,27 @@ Registre extensible : `lib/control-connectors.ts`. Chaque connecteur déclare se
 - Limites : 20 vérifications / 10 min par utilisateur, 6 / 10 min par connecteur.
 - Aucun secret en base, en réponse ou dans le journal : `control_connector_checks` garde une empreinte de 16 caractères pour savoir si la preuve concerne le secret actuel. Les secrets se définissent uniquement dans les secrets de déploiement (jamais depuis le navigateur ; `connectors.configure` reste une action sensible non exposée).
 - Migration additive `0017_control_connectors.sql`, non appliquée en production ; appliquée par le workflow de déploiement lors de la fusion dans `main`. Les requêtes de vérification ont été testées avec des réponses simulées : aucun appel réel aux fournisseurs depuis l'environnement de développement.
+
+## GitHub en lecture seule, déploiements et réconciliation (CC.03)
+
+Dépend de CC.02 (secret `WARLIKE_GITHUB_READ_TOKEN`, `WARLIKE_LINEAR_API_KEY`). Migration additive `0018_control_github.sql`, non appliquée.
+
+### GitHub (`lib/control-github.ts`)
+
+- Uniquement des `GET` vers `api.github.com`. Pagination complète par `Link: rel="next"` (lien hors `api.github.com` ignoré), plafond de pages, et **budget de 45 requêtes** par synchronisation (sous la limite de 50 sous-requêtes Workers gratuits). Tout résultat porte `complete` ; ce qui n'a pas été lu est `not_checked`.
+- `POST /api/control/github/inventory/sync` (operator, portée `*`) : `/user/repos` authentifié, dépôts privés et noms hors « WarLike » compris (ex. `WarLike_DeskTop`, `WarScripts`, `WarWebAssembly`).
+- `POST /api/control/github/repos/sync` `{repo}` (operator sur `github:owner/repo`) : branches, issues ouvertes (hors PR), PR ouvertes avec état de fusion (`conflict`, `clean`, `blocked`, `unknown` = non calculé par GitHub, `not_checked`) et checks du commit de tête, releases, CI de la branche par défaut.
+- CI : `not_checked` (non lue), `no_workflows` (vérifié : aucun workflow), `no_runs`, `running`, `passing`, `failing`, `cancelled`, `unknown`. **L'absence d'échec n'est jamais présentée comme une réussite.**
+- Règles : WL-PR-005 (`violation` au-delà de 5 PR ouvertes, `not_checked` si la liste est incomplète). WL-PR-006 : une fusion récente par un autre compte que `WARLIKE_GITHUB_OWNER_LOGINS` (défaut `Motherlode94`) est `to_review` — GitHub ne peut pas prouver une autorisation donnée hors GitHub.
+- `GET /api/control/github/prs` : format du rapport PR Watch (`generatedAt`, `results`) + `coverage` (dépôts synchronisés / dans la portée, instantanés incomplets, règles non conformes). `generatedAt` = synchronisation la plus ancienne incluse.
+
+### Déploiements (`lib/control-deployments.ts`)
+
+- Registre construit à partir des **déploiements déclarés** dans le catalogue du Hub (`lib/hub-policy.ts`) et de la copie Pages de Server. Aucune URL n'est déduite d'un nom de dépôt. Le dépôt associé est une **proposition** (`repoConfirmed: false`) ; `games` et `visual-code` n'ont pas de dépôt identifié.
+- Trois informations distinctes : `http` (code HTTP réel obtenu par Server, `not_checked` tant que non testé), `api` (santé fonctionnelle, seulement si un point de santé est déclaré — aujourd'hui `/api/health` de Server ; une page HTML 200 donne `invalid_response`), `deployment` (`unverified` jusqu'au connecteur Cloudflare, CC.06).
+- `GET /api/control/deployments` (viewer, filtré par portée) ; `POST /api/control/deployments/:id/check` (operator).
+
+### Réconciliation (`lib/control-reconcile.ts`)
+
+- `POST /api/control/linear/sync` (operator, portée `*`) lit les projets Linear et les liens `github.com/owner/repo` de leur description/contenu. Le schéma GraphQL utilisé (`projects { id name url description content }`) n'a pas été vérifié contre un compte réel.
+- `GET /api/control/reconciliation` (portée `*`) : compte séparément les dépôts GitHub accessibles, les déploiements du Hub et les dépôts référencés par Linear ; signale `hub_depot_inaccessible`, `linear_depot_inaccessible`, `sans_deploiement_declare`, `hors_linear` ; suit `WarLike_DeskTop`, `WarScripts`, `WarWebAssembly`. Une source non lue donne `not_checked`, jamais `absent`.
