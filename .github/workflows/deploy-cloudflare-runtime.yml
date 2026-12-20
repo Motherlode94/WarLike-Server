@@ -49,8 +49,10 @@ jobs:
         run: node node_modules/wrangler/bin/wrangler.js d1 time-travel info warlike-server --config dist/server/wrangler.json --json
       - name: Apply Academy and Business schema without resetting existing data
         run: node node_modules/wrangler/bin/wrangler.js d1 execute warlike-server --remote --config dist/server/wrangler.json --file drizzle/0010_suite_app_access.sql --yes
+      - name: Apply Control Center access schema (CC.01, additive control_* tables)
+        run: node node_modules/wrangler/bin/wrangler.js d1 execute warlike-server --remote --config dist/server/wrangler.json --file drizzle/0016_control_access.sql --yes
       - name: Verify the target D1 schema
-        run: node node_modules/wrangler/bin/wrangler.js d1 execute warlike-server --remote --config dist/server/wrangler.json --command "SELECT operation_id,status FROM app_organization_members LIMIT 0; SELECT operation_id,revision FROM app_drafts LIMIT 0; SELECT token_hash,access_version FROM app_access_sessions LIMIT 0;" --yes
+        run: node node_modules/wrangler/bin/wrangler.js d1 execute warlike-server --remote --config dist/server/wrangler.json --command "SELECT operation_id,status FROM app_organization_members LIMIT 0; SELECT operation_id,revision FROM app_drafts LIMIT 0; SELECT token_hash,access_version FROM app_access_sessions LIMIT 0; SELECT member_id,projects_json FROM control_memberships LIMIT 0; SELECT token_hash,access_version FROM control_sessions LIMIT 0; SELECT params_hash,status FROM control_approvals LIMIT 0; SELECT outcome FROM control_audit LIMIT 0;" --yes
       - name: Deploy private runtime
         run: node node_modules/wrangler/bin/wrangler.js deploy --config dist/server/wrangler.json
       - name: Protect request query parameters in logs

@@ -47,4 +47,4 @@ Révocation automatique : changement de mot de passe ou réinitialisation, suspe
 
 ## Mise en production (non faite)
 
-La migration additive `drizzle/0016_control_access.sql` crée seulement des tables `control_*`. Elle **n'a pas été appliquée** sur D1 distant : application et déploiement sur autorisation explicite du propriétaire, après sauvegarde/Time Travel.
+La migration additive `drizzle/0016_control_access.sql` crée seulement des tables `control_*`. Elle **n'a pas été appliquée** sur D1 distant. Le workflow `deploy-cloudflare-runtime.yml` l'applique après le relevé du point de récupération Time Travel et vérifie le schéma avant de publier : **fusionner dans `main` déclenche ce workflow, donc la migration et le déploiement**. Ne fusionner qu'avec l'autorisation explicite du propriétaire (WL-PR-006, WL-CI-001).
