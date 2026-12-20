@@ -39,3 +39,4 @@ Les pages applicatives et les API du Server refusent les visiteurs non connecté
 - Actions sensibles : approbation nominative d'une autre personne, limitée dans le temps, à usage unique, liée à l'action, au projet et à l'empreinte des paramètres.
 - Journal `control_audit` sans secret. Détails : [docs/control-center-api.md](docs/control-center-api.md).
 - Limite : la migration 0016 n'est pas appliquée en production ; aucune action sensible n'est encore exécutée.
+- CC.02 : registre des connecteurs à secrets serveur uniquement, états explicites, vérifications réelles bornées (délai, nouvelles tentatives, débit) et journal sans secret.
