@@ -73,7 +73,7 @@ Registre extensible : `lib/control-connectors.ts`. Chaque connecteur déclare se
 
 ## GitHub en lecture seule, déploiements et réconciliation (CC.03)
 
-Dépend de CC.02 (secret `WARLIKE_GITHUB_READ_TOKEN`, `WARLIKE_LINEAR_API_KEY`). Migration additive `0018_control_github.sql`, non appliquée.
+Dépend de CC.02 (secret `WARLIKE_GITHUB_READ_TOKEN`, `WARLIKE_LINEAR_API_KEY`). Migration additive `0018_control_github.sql`, non appliquée ; appliquée par le workflow de déploiement lors de la fusion dans `main`.
 
 ### GitHub (`lib/control-github.ts`)
 
