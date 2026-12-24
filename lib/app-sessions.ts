@@ -1,5 +1,5 @@
 import {sha256,validChallenge} from './heart-pairing.ts';
-import {allowedAppRole,suiteApplications,type SuiteApp,type SuiteRole} from './app-contract.ts';
+import {allowedAppRole,isGameApp,suiteApplications,type SuiteApp,type SuiteRole} from './app-contract.ts';
 import {HttpError} from './security.ts';
 import type {Principal} from './policy.ts';
 export const APP_CODE_TTL=120_000, APP_SESSION_TTL=8*3600_000;
@@ -7,10 +7,10 @@ const random=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Arr
 export type AppPrincipal=Principal&{appRole:SuiteRole;credentialVersion:number;accessVersion:number};
 // Native credentials, active hub membership, suspension and current application
 // rights are resolved from D1. Browser-provided identity/role fields are never used.
-// Rise of Empire uses its own additive tables (game_*, migration 0020): the app_* tables and their CHECK
+// WarLike games use their own additive tables (game_*, migration 0020): the app_* tables and their CHECK
 // constraints are never rewritten. Table names come from this fixed map, never from a request.
-const tables=(app:SuiteApp)=>app==='riseofempire'?{memberships:'game_memberships',codes:'game_pair_codes',sessions:'game_access_sessions'}:{memberships:'app_memberships',codes:'app_pair_codes',sessions:'app_access_sessions'};
-const ownerRole=(app:SuiteApp):SuiteRole=>app==='academy'?'editor':app==='riseofempire'?'player':'member';
+const tables=(app:SuiteApp)=>isGameApp(app)?{memberships:'game_memberships',codes:'game_pair_codes',sessions:'game_access_sessions'}:{memberships:'app_memberships',codes:'app_pair_codes',sessions:'app_access_sessions'};
+const ownerRole=(app:SuiteApp):SuiteRole=>isGameApp(app)?'player':app==='academy'?'editor':'member';
 const joins=(app:SuiteApp)=>`FROM members m JOIN warlike_credentials c ON c.member_id=m.id
  LEFT JOIN member_controls ctl ON ctl.member_id=m.id
  LEFT JOIN hub_memberships h ON h.member_id=m.id

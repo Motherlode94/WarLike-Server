@@ -52,6 +52,12 @@ Le workflow de déploiement relève un bookmark de récupération D1, applique c
 
 Ne pas journaliser les query strings d’association (state/challenge), les fragments, les codes, les bearers ou les mots de passe. La configuration de confidentialité des logs doit rester active après déploiement.
 
+## Authentification commune des jeux WarLike
+
+Les jeux WarLike partagent un seul contrat d’identité. Un jeu est une entrée `game:true` de `lib/app-contract.ts` : origine exacte, rôle unique `player`, tables `game_*`, aucune donnée de jeu conservée par Server. WarLike Rise of Empire est le premier.
+
+Ajouter un jeu plus tard : une entrée dans `lib/app-contract.ts` (identifiant en minuscules, origine exacte), puis les tests. Routes, page `/connect/<jeu>`, console `/applications` et révocations en découlent ; aucune migration n’est nécessaire, les tables `game_*` portant l’identifiant du jeu. Un bearer reste propre à un seul jeu : celui de Rise of Empire n’ouvre aucun autre jeu.
+
 ## WarLike Rise of Empire : identité seulement
 
 Le jeu (`https://warlike-riseofempire.pages.dev`) utilise le même parcours d’autorisation, avec `riseofempire` à la place de `academy` : `/connect/riseofempire`, `POST /api/riseofempire/authorize`, `POST /api/riseofempire/exchange`, `GET /api/riseofempire/me`, `POST /api/riseofempire/revoke`. Le rôle unique est `player`, attribué par le propriétaire depuis `/applications` ; aucun accès implicite pour les membres du Hub.

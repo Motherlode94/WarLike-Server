@@ -1,3 +1,4 @@
+import {suiteApplications} from './app-contract.ts';
 import type {ForwardedUser} from './bridge.ts';
 import {resolveMember} from './member-identity.ts';
 import {checkServiceAccess} from './admin-store.ts';
@@ -6,7 +7,7 @@ import {assertHubMembership} from './hub-policy.ts';
 import {HttpError} from './security.ts';
 import type {Principal} from './policy.ts';
 
-const publicPages=new Set(['/','/inscription','/signin-with-chatgpt','/signout-with-chatgpt','/callback','/connect/heart','/connect/studio','/connect/studio-oauth','/connect/engine','/connect/academy','/connect/business','/connect/riseofempire','/connect/control','/connect/desktop']);
+const publicPages=new Set(['/','/inscription','/signin-with-chatgpt','/signout-with-chatgpt','/callback','/connect/heart','/connect/studio','/connect/studio-oauth','/connect/engine','/connect/academy','/connect/business',...Object.keys(suiteApplications).map(id=>'/connect/'+id),'/connect/control','/connect/desktop']);
 export function protectedPage(path:string){
  if(publicPages.has(path))return false;
  // Build assets contain no account data. Application routes are private by default.

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {mailDatabase} from './mail-database.ts';
 import {sha256} from '../lib/heart-pairing.ts';
 import {digest} from '../lib/security-store.ts';
-import {suiteApplications,isSuiteApp,allowedAppRole,validAppReturn,type SuiteApp} from '../lib/app-contract.ts';
+import {suiteApplications,isSuiteApp,isGameApp,allowedAppRole,validAppReturn,type SuiteApp} from '../lib/app-contract.ts';
 import {issueAppCode,exchangeAppCode,appPrincipal,setAppMembership} from '../lib/app-sessions.ts';
 import {guardRequest} from '../lib/request-guard.ts';
 import {setCredential} from '../lib/warlike-auth.ts';
@@ -16,7 +16,7 @@ function fixture(){
 }
 type Q=ReturnType<typeof fixture>;
 const count=(q:Q,table:string)=>Number(q.sql.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n);
-async function grant(q:Q,app:SuiteApp,user=q.alice,role=app==='academy'?'student':app==='riseofempire'?'player':'member'){await setAppMembership(q.db,q.owner,app,user.id,role,true)}
+async function grant(q:Q,app:SuiteApp,user=q.alice,role=isGameApp(app)?'player':app==='academy'?'student':'member'){await setAppMembership(q.db,q.owner,app,user.id,role,true)}
 async function appToken(q:Q,app:SuiteApp,user=q.alice){const verifier='v'.repeat(43),code=await issueAppCode(q.db,app,user,await sha256(verifier)),issued=await exchangeAppCode(q.db,app,code,verifier);assert.ok(issued);return issued.token}
 async function cookie(q:Q,user=q.owner){const token=crypto.randomUUID().replaceAll('-','')+'01234567890';await q.db.prepare('INSERT INTO warlike_sessions(token_hash,member_id,credential_version,expires_at,created_at) VALUES(?,?,1,?,?)').bind(await digest(token),user.id,Date.now()+3600000,Date.now()).run();return '__Host-warlike_session='+token}
 async function call(q:Q,path:string,{method='GET',token,body,headers={}}:{method?:string;token?:string;body?:unknown;headers?:Record<string,string>}={}){
@@ -34,12 +34,16 @@ test('migration 0020 is repeatable, additive, and leaves accounts and existing a
   assert.deepEqual(q.sql.prepare('SELECT * FROM members ORDER BY id').all(),before.members);assert.deepEqual(q.sql.prepare('SELECT * FROM app_memberships').all(),before.access);
   assert.deepEqual(q.sql.prepare('SELECT * FROM app_access_sessions').all(),before.sessions);assert.deepEqual(q.sql.prepare("SELECT name,sql FROM sqlite_master WHERE name NOT LIKE 'game_%' ORDER BY name").all(),before.schema);
   assert.equal((await appPrincipal(q.db,'academy',academy))?.id,q.alice.id);
-  assert.throws(()=>q.sql.prepare("INSERT INTO game_memberships(app_id,member_id,role,status,updated_at,updated_by) VALUES('academy',?,'player','active',1,?)").run(q.alice.id,q.owner.id));
+  // The schema is shared by every WarLike game: a later game needs no migration; the list of games is the code contract.
+  q.sql.prepare("INSERT INTO game_memberships(app_id,member_id,role,status,updated_at,updated_by) VALUES('anothergame',?,'player','active',1,?)").run(q.bob.id,q.owner.id);
+  assert.throws(()=>q.sql.prepare("INSERT INTO game_memberships(app_id,member_id,role,status,updated_at,updated_by) VALUES('x',?,'player','active',1,?)").run(q.alice.id,q.owner.id));
   assert.throws(()=>q.sql.prepare("INSERT INTO game_memberships(app_id,member_id,role,status,updated_at,updated_by) VALUES('riseofempire',?,'editor','active',1,?)").run(q.alice.id,q.owner.id));
  }finally{q.sql.close()}
 });
 test('the contract knows the game with one exact origin and the single player role',()=>{
- assert.equal(isSuiteApp('riseofempire'),true);assert.equal(game,'https://warlike-riseofempire.pages.dev');assert.equal(isSuiteApp('rise-of-empire'),false);
+ assert.equal(isSuiteApp('riseofempire'),true);assert.equal(isGameApp('riseofempire'),true);assert.equal(isGameApp('academy'),false);assert.equal(isGameApp('business'),false);
+ for(const forged of ['anothergame','constructor','toString','__proto__','hasOwnProperty',''])assert.equal(isSuiteApp(forged),false,'an id outside the contract is not an application: '+forged);
+ assert.equal(validAppReturn('/connect/anothergame?state=abc'),false);assert.equal(validAppReturn('/connect/academy?state=abc'),true);assert.equal(validAppReturn('/connect/heart?state=abc'),true);assert.equal(game,'https://warlike-riseofempire.pages.dev');assert.equal(isSuiteApp('rise-of-empire'),false);
  assert.equal(allowedAppRole('riseofempire','player'),true);for(const role of ['student','editor','member','owner',''])assert.equal(allowedAppRole('riseofempire',role),false);
  assert.equal(allowedAppRole('academy','player'),false);assert.equal(allowedAppRole('business','player'),false);
  assert.equal(validAppReturn('/connect/riseofempire?state=abc'),true);assert.equal(validAppReturn('/connect/riseofempire\\?a'),false);assert.equal(protectedPage('/connect/riseofempire'),false);
@@ -103,6 +107,7 @@ test('HTTP contract: consent needs the Server cookie and origin, CORS is the exa
   assert.equal((await call(q,'/api/riseofempire/me',{headers:{Cookie:c}})).status,401,'the Server cookie is not a game bearer');
   assert.equal((await call(q,'/api/riseofempire/me',{headers:{'oai-authenticated-user-id':q.owner.id,'oai-authenticated-user-email':q.owner.email}})).status,401);
   assert.equal((await call(q,'/api/academy/me',{token})).status,401);assert.equal((await call(q,'/api/business/me',{token})).status,401);
+  for(const path of ['/api/anothergame/me','/api/constructor/me'])assert.notEqual((await call(q,path,{token}).catch(()=>new Response(null,{status:599}))).status,200,'a game outside the contract has no API');
   for(const path of ['/api/riseofempire/drafts','/api/riseofempire/organizations','/api/riseofempire/kingdom'])assert.equal((await call(q,path,{token})).status,404,'no data route exists for the game');
   assert.equal((await call(q,'/api/riseofempire/drafts',{method:'POST',token,body:{title:'x',payload:{}}})).status,404);assert.equal(count(q,'app_drafts'),0);
   assert.equal((await call(q,'/api/riseofempire/me',{method:'OPTIONS',headers:{Origin:game}})).status,204);assert.equal((await call(q,'/api/riseofempire/me',{method:'OPTIONS',headers:{Origin:'https://evil.test'}})).status,403);
