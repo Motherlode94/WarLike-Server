@@ -10,7 +10,7 @@ import {limitApiRequest,requestRateScope} from './request-security.ts';
 import {HttpError,errorResponse,readJsonObject} from './security.ts';
 import type {Principal} from './policy.ts';
 export type AppEnvironment={DB?:D1Database;WARLIKE_AUTH_ENABLED?:string};
-export const isAppEndpoint=(path:string)=>/^\/api\/(?:academy|business)(?:\/|$)/.test(path)||path==='/api/apps/access';
+export const isAppEndpoint=(path:string)=>/^\/api\/(?:academy|business|riseofempire)(?:\/|$)/.test(path)||path==='/api/apps/access';
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const bearer=(request:Request)=>request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
 function sameOrigin(request:Request){const url=new URL(request.url);if(url.protocol!=='https:'||request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site')throw new HttpError(403,'Origine refusée.')}
@@ -35,7 +35,7 @@ export async function applicationHttp(request:Request,env:AppEnvironment):Promis
     const user=await cookieUser(db,request);if(user.role!=='owner')throw new HttpError(403,'Gestion des accès réservée au propriétaire.');await budget(db,user,request);
     if(request.method==='GET'){
      const members=(await db.prepare('SELECT id,name,role FROM members ORDER BY created_at DESC LIMIT 500').all()).results;
-     const access=(await db.prepare('SELECT app_id,member_id,role,status,version FROM app_memberships LIMIT 1000').all()).results;
+     const access=(await db.prepare('SELECT app_id,member_id,role,status,version FROM app_memberships UNION ALL SELECT app_id,member_id,role,status,version FROM game_memberships LIMIT 1000').all()).results;
      response=json({members,access});
     }else if(request.method==='POST'){
      sameOrigin(request);const input=await readJsonObject(request,4096);if(!isSuiteApp(input.app))throw new HttpError(400,'Application inconnue.');
@@ -75,6 +75,7 @@ export function suiteCors(request:Request,response:Response):Response{
 async function dataHttp(db:D1Database,app:SuiteApp,user:AppPrincipal,request:Request){
  const path=new URL(request.url).pathname,method=request.method,write=!['GET','HEAD'].includes(method);
  let scope:DraftScope,resourcePath:string;
+ if(app==='riseofempire')throw new HttpError(404,'Route introuvable.'); // identity only: no data is stored here for the game
  if(app==='business'){
   if(path==='/api/business/organizations'){
    if(method==='GET')return json({organizations:await organizations(db,user)});

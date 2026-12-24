@@ -47,3 +47,10 @@ Les pages applicatives et les API du Server refusent les visiteurs non connecté
 - Bearer PKCE dédié au PC WarLike, CORS limité à `https://warlike-desktop.pages.dev`, cookie Server jamais accepté par l'API.
 - Isolation par compte (`member_id` dans chaque requête SQL et chaque clé R2), révisions optimistes, quota de 500 Mo, 50 Mo par fichier, préférences sur liste fermée.
 - Contenus servis en `application/octet-stream` avec `Content-Disposition: attachment` : un fichier synchronisé n'est jamais exécuté comme page de Server.
+
+## Rise of Empire (ROE.05-INT.04)
+
+- Server ne fournit au jeu que l’identité : bearer PKCE dédié, haché en base, huit heures, origine exacte `https://warlike-riseofempire.pages.dev`. Aucune donnée de jeu n’est stockée ici ; les routes de données répondent 404.
+- Accès refusé par défaut ; rôle unique `player` attribué par le propriétaire. Hub actif, compte non suspendu et identifiants personnels restent exigés et relus à chaque requête.
+- Tables séparées `game_*` (migration additive 0020) : un bearer du jeu n’est accepté ni par Academy ni par Business, et inversement. Un changement d’identifiants supprime les codes et sessions du jeu.
+- Non couvert : le runtime du jeu reçoit le bearer du navigateur pour appeler `/me`. Sa manière de le traiter relève du dépôt du jeu et n’est pas contrôlée ici.

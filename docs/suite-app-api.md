@@ -51,3 +51,13 @@ node scripts/secure-worker-observability.mjs
 Le workflow de déploiement relève un bookmark de récupération D1, applique cette migration additive et vérifie le schéma avant de publier. Le jeton de déploiement doit donc permettre D1 Read/Edit en plus de Workers Scripts Edit ; si ces droits manquent, le déploiement s’arrête avant publication. La CI fonctionnelle utilise une base D1 locale jetable avec des comptes fictifs, jamais la base distante. La migration peut être réappliquée ; conserver ces tables lors d’un retour à l’ancien Worker pour préserver les brouillons. Les schémas Studio et les données existantes ne sont pas réécrits.
 
 Ne pas journaliser les query strings d’association (state/challenge), les fragments, les codes, les bearers ou les mots de passe. La configuration de confidentialité des logs doit rester active après déploiement.
+
+## WarLike Rise of Empire : identité seulement
+
+Le jeu (`https://warlike-riseofempire.pages.dev`) utilise le même parcours d’autorisation, avec `riseofempire` à la place de `academy` : `/connect/riseofempire`, `POST /api/riseofempire/authorize`, `POST /api/riseofempire/exchange`, `GET /api/riseofempire/me`, `POST /api/riseofempire/revoke`. Le rôle unique est `player`, attribué par le propriétaire depuis `/applications` ; aucun accès implicite pour les membres du Hub.
+
+Server ne conserve aucune donnée de jeu : toute autre route `/api/riseofempire/*` répond 404. Les royaumes restent sur le runtime du jeu. Ce runtime vérifie un joueur en appelant `GET /api/riseofempire/me` avec le bearer reçu du navigateur, sans entête Origin (proxy de confiance), puis rattache le royaume à `userId`. Il ne doit ni conserver ni journaliser ce bearer.
+
+Les droits, codes et sessions du jeu vivent dans des tables séparées (`game_memberships`, `game_pair_codes`, `game_access_sessions`), créées par la migration additive `drizzle/0020_riseofempire_access.sql`. Les tables `app_*` et leurs contraintes ne sont pas modifiées. Un bearer du jeu n’ouvre ni Academy ni Business, et inversement. Un changement de mot de passe, une suspension, un retrait du Hub ou du droit `player` invalident les sessions du jeu.
+
+Mise en production, sur demande explicite du propriétaire seulement : relever un bookmark D1, appliquer `drizzle/0020_riseofempire_access.sql`, vérifier le schéma, puis déployer. Le workflow de déploiement contient ces étapes.
