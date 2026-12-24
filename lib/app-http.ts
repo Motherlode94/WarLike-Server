@@ -1,4 +1,4 @@
-import {suiteApplications,isSuiteApp,type SuiteApp} from './app-contract.ts';
+import {suiteApplications,isSuiteApp,isGameApp,suiteAppPattern,type SuiteApp} from './app-contract.ts';
 import {issueAppCode,exchangeAppCode,appPrincipal,revokeAppSession,setAppMembership,type AppPrincipal} from './app-sessions.ts';
 import {personalScope,organizationScope,organizations,createOrganization,organizationMembers,setOrganizationMember,listDrafts,getDraft,createDraft,updateDraft,DRAFT_BODY_LIMIT,type DraftScope} from './app-drafts.ts';
 import {validState} from './heart-pairing.ts';
@@ -10,7 +10,7 @@ import {limitApiRequest,requestRateScope} from './request-security.ts';
 import {HttpError,errorResponse,readJsonObject} from './security.ts';
 import type {Principal} from './policy.ts';
 export type AppEnvironment={DB?:D1Database;WARLIKE_AUTH_ENABLED?:string};
-export const isAppEndpoint=(path:string)=>/^\/api\/(?:academy|business)(?:\/|$)/.test(path)||path==='/api/apps/access';
+export const isAppEndpoint=(path:string)=>new RegExp(`^/api/(?:${suiteAppPattern})(?:/|$)`).test(path)||path==='/api/apps/access';
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const bearer=(request:Request)=>request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
 function sameOrigin(request:Request){const url=new URL(request.url);if(url.protocol!=='https:'||request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site')throw new HttpError(403,'Origine refusée.')}
@@ -36,6 +36,8 @@ export async function applicationHttp(request:Request,env:AppEnvironment):Promis
     if(request.method==='GET'){
      const members=(await db.prepare('SELECT id,name,role FROM members ORDER BY created_at DESC LIMIT 500').all()).results;
      const access=(await db.prepare('SELECT app_id,member_id,role,status,version FROM app_memberships LIMIT 1000').all()).results;
+     // Game rights live in their own table. If migration 0020 is absent (code deployed first, or schema rolled back), the console keeps working for the other applications.
+     try{access.push(...(await db.prepare('SELECT app_id,member_id,role,status,version FROM game_memberships LIMIT 1000').all()).results)}catch{/* game tables not installed */}
      response=json({members,access});
     }else if(request.method==='POST'){
      sameOrigin(request);const input=await readJsonObject(request,4096);if(!isSuiteApp(input.app))throw new HttpError(400,'Application inconnue.');
@@ -75,6 +77,7 @@ export function suiteCors(request:Request,response:Response):Response{
 async function dataHttp(db:D1Database,app:SuiteApp,user:AppPrincipal,request:Request){
  const path=new URL(request.url).pathname,method=request.method,write=!['GET','HEAD'].includes(method);
  let scope:DraftScope,resourcePath:string;
+ if(isGameApp(app))throw new HttpError(404,'Route introuvable.'); // games get identity only: no game data is stored here
  if(app==='business'){
   if(path==='/api/business/organizations'){
    if(method==='GET')return json({organizations:await organizations(db,user)});

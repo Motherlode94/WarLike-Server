@@ -1,6 +1,6 @@
 /** Browser reference client: bearer stays in memory; only temporary PKCE data uses sessionStorage. */
 export function createWarLikeClient({app,serverOrigin='https://warlike-server.pages.dev'}) {
-  const origins={academy:'https://warlike-academy.pages.dev',business:'https://warlike-business.pages.dev'};
+  const origins={academy:'https://warlike-academy.pages.dev',business:'https://warlike-business.pages.dev',riseofempire:'https://warlike-riseofempire.pages.dev'};
   const server=new URL(serverOrigin);
   if(!origins[app]||location.origin!==origins[app]||server.protocol!=='https:'||server.origin!==serverOrigin)throw Error('Configuration WarLike invalide.');
   const key='warlike-pkce:'+app;
