@@ -125,3 +125,18 @@ test('the owner console lists and changes game rights through /api/apps/access o
   assert.equal(q.sql.prepare('SELECT role FROM members WHERE id=?').get(q.alice.id)?.role,'member','the global role is unchanged');
  }finally{q.sql.close()}
 });
+test('without the game tables (migration not applied, or schema rolled back) every existing application keeps working',async()=>{
+ const q=fixture();try{
+  for(const table of ['game_access_sessions','game_pair_codes','game_memberships'])q.sql.exec('DROP TABLE '+table);
+  await grant(q,'academy');await grant(q,'business',q.bob);const academy=await appToken(q,'academy'),business=await appToken(q,'business',q.bob);
+  assert.equal((await appPrincipal(q.db,'academy',academy))?.appRole,'student');assert.equal((await appPrincipal(q.db,'business',business))?.appRole,'member');
+  assert.equal((await call(q,'/api/academy/me',{token:academy,headers:{Origin:suiteApplications.academy.origin}})).status,200);
+  assert.equal((await call(q,'/api/business/me',{token:business,headers:{Origin:suiteApplications.business.origin}})).status,200);
+  const c=await cookie(q),list=await call(q,'/api/apps/access',{headers:{Cookie:c}});assert.equal(list.status,200,'the owner console still lists rights');
+  assert.deepEqual((await list.json() as {access:{app_id:string}[]}).access.map(a=>a.app_id).sort(),['academy','business']);
+  assert.equal((await call(q,'/api/apps/access',{method:'POST',body:{app:'academy',memberId:q.eve.id,role:'student',enabled:true},headers:{Cookie:c,Origin:origin}})).status,200);
+  await setCredential(q.db,q.owner,q.alice.id,'alice.native','temporary-password-0123456789');assert.equal(await appPrincipal(q.db,'academy',academy),null,'credential changes still revoke sessions');
+  assert.ok(await appPrincipal(q.db,'business',business));
+  const denied=await call(q,'/api/riseofempire/me',{token:academy}).catch(()=>new Response(null,{status:500}));assert.notEqual(denied.status,200,'the game stays closed, it never falls back to another table');
+ }finally{q.sql.close()}
+});

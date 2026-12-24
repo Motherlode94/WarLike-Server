@@ -35,7 +35,9 @@ export async function applicationHttp(request:Request,env:AppEnvironment):Promis
     const user=await cookieUser(db,request);if(user.role!=='owner')throw new HttpError(403,'Gestion des accès réservée au propriétaire.');await budget(db,user,request);
     if(request.method==='GET'){
      const members=(await db.prepare('SELECT id,name,role FROM members ORDER BY created_at DESC LIMIT 500').all()).results;
-     const access=(await db.prepare('SELECT app_id,member_id,role,status,version FROM app_memberships UNION ALL SELECT app_id,member_id,role,status,version FROM game_memberships LIMIT 1000').all()).results;
+     const access=(await db.prepare('SELECT app_id,member_id,role,status,version FROM app_memberships LIMIT 1000').all()).results;
+     // Game rights live in their own table. If migration 0020 is absent (code deployed first, or schema rolled back), the console keeps working for the other applications.
+     try{access.push(...(await db.prepare('SELECT app_id,member_id,role,status,version FROM game_memberships LIMIT 1000').all()).results)}catch{/* game tables not installed */}
      response=json({members,access});
     }else if(request.method==='POST'){
      sameOrigin(request);const input=await readJsonObject(request,4096);if(!isSuiteApp(input.app))throw new HttpError(400,'Application inconnue.');
