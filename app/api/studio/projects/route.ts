@@ -1,12 +1,12 @@
 import {database,identity} from '@/lib/mail';
+import {studioProjectList} from '@/lib/studio-read';
 import {HttpError,readJsonObject,errorResponse} from '@/lib/security';
 export const dynamic='force-dynamic';
 const respond=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 export async function GET(){
  try{
   const user=await identity();if(!user)return respond({error:'Connexion WarLike requise'},401);
-  const projects=(await database().prepare("SELECT id,name,revision,created_at,updated_at FROM studio_projects WHERE owner_id=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 200").bind(user.id).all()).results;
-  return respond({projects});
+  return studioProjectList(database(),user.id);
  }catch(e){return errorResponse(e);}
 }
 export async function POST(request:Request){

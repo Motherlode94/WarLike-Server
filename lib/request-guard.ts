@@ -11,6 +11,7 @@ import { HttpError, readLimitedBytes } from './security.ts';
 import {authHttp,tokenFrom} from './warlike-auth-http.ts';
 import {session,mustChange} from './warlike-auth.ts';
 import {studioPrincipal, revokeStudioToken} from './studio-pairing.ts';
+import {studioDirectRead} from './studio-read.ts';
 import {enginePrincipal} from './engine-pairing.ts';
 const ORIGIN = 'https://warlike-server.vikktor7.chatgpt.site';
 
@@ -120,6 +121,7 @@ export async function guardRequest(request: Request, env: GameDesignEnvironment 
         request=new Request(request,{body:bytes});
       }
       await rateLimit(env.DB,principal.id,'studio:'+requestRateScope(request.method,url.pathname),60);
+      const direct=await studioDirectRead(env,principal,request);if(direct)return direct;
       return withWarLikeIdentity(principal,()=>run(request));
     }
   }
