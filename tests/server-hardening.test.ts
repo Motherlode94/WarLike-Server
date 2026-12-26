@@ -130,16 +130,17 @@ test('expired rate windows are cleaned in bounded batches without deleting activ
 });
 
 test('verified Studio pending restores have a bounded separate quota; other uploads keep 20/hour',async()=>{
- const {db,sql,alice,bob}=mailDatabase();try{
-  const id=crypto.randomUUID(),id2=crypto.randomUUID(),now=Date.now();
+ const {db,sql,alice,bob}=mailDatabase();const realNow=Date.now;try{
+  const now=Math.floor(realNow()/3600000)*3600000;let testNow=now;Date.now=()=>testNow;
+  const id=crypto.randomUUID(),id2=crypto.randomUUID();
   for(const key of [id,id2])await db.prepare('INSERT INTO studio_projects(id,owner_id,name,project_json,revision,created_at,updated_at) VALUES(?,?,?,?,1,?,?)').bind(key,alice.id,'Restoration',JSON.stringify({name:'Restoration',tracks:[],__cloudUploadPending:true}),now,now).run();
   const upload=(key:string)=>new Request('https://server.test/api/studio/projects/'+key+'/assets',{method:'POST',headers:{'Content-Type':'multipart/form-data; boundary=test'}});
-  for(let i=0;i<64;i++)await limitApiRequest(db,alice.id,upload(i%2?id:id2),{verifiedStudio:true});
+  for(let i=0;i<128;i++){if(i===64)testNow+=60000;await limitApiRequest(db,alice.id,upload(i%2?id:id2),{verifiedStudio:true});}
   await assert.rejects(limitApiRequest(db,alice.id,upload(id),{verifiedStudio:true}),{status:429});
   // Wrong owner cannot benefit from the restoration allowance; normal requests keep 20.
   for(let i=0;i<20;i++)await limitApiRequest(db,bob.id,upload(id),{verifiedStudio:true});
   await assert.rejects(limitApiRequest(db,bob.id,upload(id),{verifiedStudio:true}),{status:429});
   for(let i=0;i<20;i++)await limitApiRequest(db,alice.id,upload(id));
   await assert.rejects(limitApiRequest(db,alice.id,upload(id)),{status:429});
- }finally{sql.close();}
+ }finally{Date.now=realNow;sql.close();}
 });

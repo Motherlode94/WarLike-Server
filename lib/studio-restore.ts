@@ -1,6 +1,6 @@
 // The authenticated Studio guard must opt in explicitly. A URL or a caller-provided
 // header alone never qualifies. Only the owner's incomplete private project qualifies.
-export const STUDIO_RESTORE_HOURLY_UPLOADS=64;
+export const STUDIO_RESTORE_HOURLY_UPLOADS=128;
 const studioAssetRoute=/^\/api\/studio\/projects\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/assets$/i;
 export async function isPendingStudioUpload(db:D1Database,memberId:string,request:Request){
  if(request.method!=='POST')return false;
