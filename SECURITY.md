@@ -58,3 +58,7 @@ Les pages applicatives et les API du Server refusent les visiteurs non connecté
 ## Restauration Studio privée (0.6.2)
 
 Le budget spécifique de 128 médias par heure est partagé par identité, pour les seules écritures Studio authentifiées sur un projet incomplet appartenant au compte. Le quota média général de 20/h, les plafonds globaux de lecture/écriture, les contrôles d’origine, les limites de corps et de type audio et le contrôle de propriété restent inchangés. Les métadonnées des médias déjà transférés sont visibles uniquement au propriétaire authentifié tant que le projet est incomplet, sans clé R2.
+
+## Lecture directe de Studio Cloud (0.6.3)
+
+Pour un bearer Studio, les lectures `me`, liste, projet et fichier audio sont servies par `lib/studio-read.ts` juste après la garde, donc après l’authentification, le contrôle d’accès au Hub et à Studio et les limites de débit, tous inchangés. Chaque requête SQL reste liée au propriétaire ; un fichier refusé n’est pas lu dans R2. Les écritures passent toujours par l’application.

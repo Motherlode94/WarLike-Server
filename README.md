@@ -35,7 +35,7 @@ Voir [le contrat HTTP et la mise en production](docs/suite-app-api.md) et [le cl
 
 ## Rise of Empire
 
-Version 0.6.2. Les restaurations privées Studio peuvent reprendre leurs médias déjà enregistrés ; les imports authentifiés de projets incomplets disposent de 128 uploads par heure, sans modifier les quotas des autres applications.
+Version 0.6.3. Les lectures de Studio Cloud (projets et fichiers audio) sont servies directement après les contrôles d’accès, sans passer par le moteur de pages : les téléchargements ne dépassent plus la limite de calcul. Les restaurations privées Studio peuvent reprendre leurs médias déjà enregistrés ; les imports authentifiés de projets incomplets disposent de 128 uploads par heure, sans modifier les quotas des autres applications.
 
 Depuis 0.6.0. Le jeu WarLike Rise of Empire peut vérifier l’identité d’un joueur par le contrat commun (`/connect/riseofempire`, rôle `player` attribué depuis `/applications`). Server ne conserve aucune donnée de jeu. Les droits et sessions du jeu ont leurs propres tables, ajoutées par `drizzle/0020_riseofempire_access.sql` sans modifier les tables existantes. Cette migration n’est appliquée en production que par le workflow de déploiement, sur demande du propriétaire. Détails dans [le contrat HTTP](docs/suite-app-api.md).
 
