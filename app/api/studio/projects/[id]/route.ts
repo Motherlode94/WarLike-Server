@@ -1,5 +1,6 @@
 import {database,identity} from '@/lib/mail';
 import {HttpError,readJsonObject,errorResponse} from '@/lib/security';
+import {pendingStudioAssets} from '@/lib/studio-restore';
 export const dynamic='force-dynamic';
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 type Context={params:Promise<{id:string}>};
@@ -14,7 +15,9 @@ export async function GET(_request:Request,ctx:Context){
   const {user,id}=await principalAndId(ctx);
   const row=await database().prepare('SELECT project_json,revision,updated_at FROM studio_projects WHERE id=? AND owner_id=? AND deleted_at IS NULL').bind(id,user.id).first<{project_json:string;revision:number;updated_at:number}>();
   if(!row)return json({error:'Projet introuvable.'},404);
-  return json({id,project:JSON.parse(row.project_json),revision:row.revision,updatedAt:row.updated_at});
+  const project=JSON.parse(row.project_json);
+  const pendingAssets=project.__cloudUploadPending===true?await pendingStudioAssets(database(),id,user.id):undefined;
+  return json({id,project,revision:row.revision,updatedAt:row.updated_at,...(pendingAssets?{pendingAssets}:{})});
  }catch(e){return errorResponse(e);}
 }
 export async function PUT(request:Request,ctx:Context){

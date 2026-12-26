@@ -35,7 +35,9 @@ Voir [le contrat HTTP et la mise en production](docs/suite-app-api.md) et [le cl
 
 ## Rise of Empire
 
-Version 0.6.0. Le jeu WarLike Rise of Empire peut vérifier l’identité d’un joueur par le contrat commun (`/connect/riseofempire`, rôle `player` attribué depuis `/applications`). Server ne conserve aucune donnée de jeu. Les droits et sessions du jeu ont leurs propres tables, ajoutées par `drizzle/0020_riseofempire_access.sql` sans modifier les tables existantes. Cette migration n’est appliquée en production que par le workflow de déploiement, sur demande du propriétaire. Détails dans [le contrat HTTP](docs/suite-app-api.md).
+Version 0.6.1. Les restaurations privées Studio peuvent reprendre leurs médias déjà enregistrés ; les imports authentifiés de projets incomplets disposent de 64 uploads par heure, sans modifier les quotas des autres applications.
+
+Depuis 0.6.0. Le jeu WarLike Rise of Empire peut vérifier l’identité d’un joueur par le contrat commun (`/connect/riseofempire`, rôle `player` attribué depuis `/applications`). Server ne conserve aucune donnée de jeu. Les droits et sessions du jeu ont leurs propres tables, ajoutées par `drizzle/0020_riseofempire_access.sql` sans modifier les tables existantes. Cette migration n’est appliquée en production que par le workflow de déploiement, sur demande du propriétaire. Détails dans [le contrat HTTP](docs/suite-app-api.md).
 
 ## Control Center (CC.01)
 

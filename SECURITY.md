@@ -54,3 +54,7 @@ Les pages applicatives et les API du Server refusent les visiteurs non connecté
 - Accès refusé par défaut ; rôle unique `player` attribué par le propriétaire. Hub actif, compte non suspendu et identifiants personnels restent exigés et relus à chaque requête.
 - Tables séparées `game_*` (migration additive 0020) : un bearer du jeu n’est accepté ni par Academy ni par Business, et inversement. Un changement d’identifiants supprime les codes et sessions du jeu.
 - Non couvert : le runtime du jeu reçoit le bearer du navigateur pour appeler `/me`. Sa manière de le traiter relève du dépôt du jeu et n’est pas contrôlée ici.
+
+## Restauration Studio privée (0.6.1)
+
+Le budget spécifique de 64 médias par heure est partagé par identité, pour les seules écritures Studio authentifiées sur un projet incomplet appartenant au compte. Le quota média général de 20/h, les plafonds globaux de lecture/écriture, les contrôles d’origine, les limites de corps et de type audio et le contrôle de propriété restent inchangés. Les métadonnées des médias déjà transférés sont visibles uniquement au propriétaire authentifié tant que le projet est incomplet, sans clé R2.

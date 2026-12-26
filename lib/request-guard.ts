@@ -112,7 +112,7 @@ export async function guardRequest(request: Request, env: GameDesignEnvironment 
       const principal=await studioPrincipal(env.DB,bearer);
       if(!principal)throw new HttpError(401,'Session Studio invalide.');
       await authorizePrincipal(env.DB,principal,url);
-      await limitApiRequest(env.DB,principal.id,request);
+      await limitApiRequest(env.DB,principal.id,request,{verifiedStudio:true});
       if(!['GET','HEAD','POST','PUT','DELETE'].includes(request.method))throw new HttpError(405,'Méthode non autorisée.');
       if(['POST','PUT','DELETE'].includes(request.method)){
         if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json' && !request.headers.get('content-type')?.startsWith('multipart/form-data;'))throw new HttpError(415,'Format requis.');
