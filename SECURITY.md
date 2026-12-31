@@ -62,3 +62,8 @@ Le budget spécifique de 128 médias par heure est partagé par identité, pour 
 ## Lecture directe de Studio Cloud (0.6.3)
 
 Pour un bearer Studio, les lectures `me`, liste, projet et fichier audio sont servies par `lib/studio-read.ts` juste après la garde, donc après l’authentification, le contrôle d’accès au Hub et à Studio et les limites de débit, tous inchangés. Chaque requête SQL reste liée au propriétaire ; un fichier refusé n’est pas lu dans R2. Les écritures passent toujours par l’application.
+
+
+## Catalogue commun Engine
+
+Le catalogue des modèles partagés est modéré via `GET /api/engine/catalog` (compte authentifié) et `POST /api/engine/catalog` (propriétaire uniquement, rôle relu côté serveur). Les retraits et restaurations sont globaux et idempotents ; ils ne suppriment aucun fichier, projet ni référence de scène. La migration additive 0021 doit précéder l'activation du client.

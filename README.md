@@ -169,3 +169,8 @@ La route `/api/health` reste volontairement publique, limitée à un statut de d
 ## Règles du dépôt
 
 Les règles à suivre pour modifier ce dépôt sont dans [AGENTS.md](AGENTS.md).
+
+
+## Catalogue commun Engine
+
+Le catalogue des modèles partagés est modéré via `GET /api/engine/catalog` (compte authentifié) et `POST /api/engine/catalog` (propriétaire uniquement, rôle relu côté serveur). Les retraits et restaurations sont globaux et idempotents ; ils ne suppriment aucun fichier, projet ni référence de scène. La migration additive 0021 doit précéder l'activation du client.
